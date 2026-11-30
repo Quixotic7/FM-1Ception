@@ -330,6 +330,7 @@ if(FM1C_BUILD_TESTS)
         # createEditor() refers to it, so it has to be here even though the
         # test never opens a window.
         Source/PluginEditor.cpp
+        Source/DeviceWindow.cpp
         Source/EngineView.cpp
         Source/CloudCatalog.cpp
         Source/CloudView.cpp

@@ -100,6 +100,16 @@ build_arch() {
         fi
         ensure_rust_target "$arch"
         args+=(-DCMAKE_TOOLCHAIN_FILE="$tc")
+        # cargo's pkg-config (alsa-sys) does not see the toolchain file's ENV.
+        local triple pc_dirs=() d
+        triple="$(gnu_triple "$arch")"
+        export PKG_CONFIG_ALLOW_CROSS=1
+        export PKG_CONFIG_PATH=""
+        for d in "/usr/lib/${triple}/pkgconfig" "/usr/${triple}/lib/pkgconfig" "/usr/share/pkgconfig"; do
+            [ -d "$d" ] && pc_dirs+=("$d")
+        done
+        PKG_CONFIG_LIBDIR="$(IFS=:; echo "${pc_dirs[*]}")"
+        export PKG_CONFIG_LIBDIR
     fi
     echo ""
     echo "--- Configuring $arch in $bdir"
