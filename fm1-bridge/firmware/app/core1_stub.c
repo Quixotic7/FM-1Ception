@@ -1,0 +1,1 @@
+void core1_job(void) __attribute__((section(".ramcode.core1_job"), noinline)) {}

@@ -22,6 +22,7 @@ mod savefile;
 #[allow(dead_code)]
 mod wav;
 mod autosample;
+mod device;
 
 use engine::{Cmd, Midi, Shared, View};
 

@@ -1,12 +1,16 @@
 {
   "note": "Community firmwares for the M-VAVE FM-1: the FM-1 Firmware Hub's list (thefirmwarehub.com, tools/hub_catalog.mjs; its packages fetched from the Hub), then our own list (web/firmwares-own.json: this repository's FM-1 SID, M-VAVE's own, a few from fm1-editor.com/firmware). Generated: edit web/firmwares-own.json (the default too), not this file. The web page fetches each package when started and unpacks it with web/fwsc.js; tools/fetch_firmwares.mjs does the same into reference/firmwares for fm1-live. \"hub\": the firmware's id on the Hub (its card: thefirmwarehub.com/#fw-<hub>). \"skipped\": Hub firmwares not run here, by the Hub's id, with why; the page lists the Hub's other firmwares not in this file after these, marked as not yet run here (web/fwsc.js hubNewcomers).",
   "default": "felucca",
-  "skipped": {"vibe-link":"crashes in the emulator a second or two after boot (a CPU exception at 0x0200338E: its own crash screen); held back until that is understood","lsdjburrito":"boots to its instructions, but makes no audio until an LSDJ song is sent to it over USB from its web page, which the emulator's page cannot do"},
+  "skipped": {"vibe-link":"crashes in the emulator a second or two after boot (a CPU exception at 0x0200338E: its own crash screen); held back until that is understood","lsdjburrito":"boots to its instructions, but makes no audio until an LSDJ song is sent to it over USB from its web page, which the emulator's page cannot do","shrub":"runs as shrub.audio's own WebAssembly (shrub_sim.wasm), not as an emulated package"},
   "firmwares": [
     { "id": "mvave", "name": "M-VAVE stock firmware", "version": "", "author": "M-VAVE", "license": "M-VAVE's own",
       "about": "The firmware the FM-1 ships with: a DX7-style FM synth, both cores running. This page does not host it and cannot download it (M-VAVE's server does not allow other pages to): download FM-1.fwsc from M-VAVE, then open it here; this browser keeps it for next time. Its patches live in flash an update does not carry, so it starts with a small bank of the emulator's own; \"DX7 bank…\" loads a 32-voice .syx.",
       "repo": "https://github.com/joakimeriksson/fm1-emu/blob/master/docs/stock-firmware.md",
       "byo": true, "download": "https://yms-file-store.oss-cn-hongkong.aliyuncs.com/software/firmware/FM-1.fwsc" },
+    { "id": "shrub", "name": "SHRUB", "version": "", "author": "Xfer Records", "license": "shrub.audio",
+      "about": "Our firmware, run here as its own WebAssembly engine (the same shrub_sim.wasm as shrub.audio/play), not as an emulated FM-1 processor. The panel, presets, sequencer and sound are the device's, at a few percent of one core.",
+      "repo": "https://shrub.audio/",
+      "wasm": "https://shrub.audio/sim/shrub_sim.wasm", "wasmVersion": "https://shrub.audio/editor/build.json", "installer": "https://shrub.audio/editor/install" },
     { "id": "felucca", "name": "Felucca", "version": "1.8.2", "author": "hugelton", "license": "GPL-3.0",
       "about": "The original open firmware: a four-operator FM synth with sequencer, arpeggiator and effects.",
       "repo": "https://github.com/hugelton/Felucca",

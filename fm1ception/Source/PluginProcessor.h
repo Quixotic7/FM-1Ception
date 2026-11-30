@@ -70,6 +70,9 @@ public:
 
     /** Open a .fwsc, .fm1save or preset into a slot (the first two in the background). */
     void loadFile (int slot, const juce::File& file);
+
+    /** The .fwsc last loaded into this slot, when that file is what the engine is running. */
+    juce::File packageFile (int slot) const;
     void exportFile (int slot, const juce::File& file);
     void initEngine (int slot);
 
@@ -189,6 +192,7 @@ private:
         std::array<std::bitset<128>, 16> held {};
         std::array<bool, 16> sustain {};
 
+        juce::File packageFile;
         std::atomic<int> clockMhz { 240 }, audioHz { FM1E_RATE }, rxChannel { 0 }, txChannel { 0 };
         std::atomic<bool> mute { false }, solo { false };
         std::atomic<float> peak[2] { 0.0f, 0.0f };

@@ -18,6 +18,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Set while a USB firmware update owns the machine. Every engine thread sleeps instead of
+/// running, so the update has the cores and the USB-MIDI port.
+static HOLD: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn hold(on: bool) {
+    HOLD.store(on, Ordering::Release);
+}
+
 const RAM_BASE: u32 = 0x01c0_0000;
 const RAM_SIZE: usize = 1 << 20;
 /// Stock firmware output rate (and the ring's default).
@@ -335,6 +343,14 @@ pub fn run(
                 Cmd::Block(b) => block = b,
                 Cmd::Record => record(&mut rec, &params),
             }
+        }
+        if HOLD.load(Ordering::Acquire) {
+            // stay caught up with the host: a long pause must not look like "nobody is listening"
+            // and drop into the free-running path, which would keep emulating anyway
+            last_take = Instant::now();
+            free = None;
+            std::thread::sleep(Duration::from_millis(20));
+            continue;
         }
         // the ring's lead: the host's block and the Lead parameter, as the window sets it
         let lead = block + params.lead.value().frames();

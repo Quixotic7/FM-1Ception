@@ -6,6 +6,7 @@
 #include "OutputMeter.h"
 #include "LibraryWindow.h"
 #include "AutoSampleWindow.h"
+#include "DeviceWindow.h"
 
 //==============================================================================
 // A minimal header (title, MENU, the main volume meter, ENGINES 1..8) over
@@ -115,12 +116,15 @@ private:
     juce::PopupMenu presetsMenu (int slot, bool withFolderItem);
     void savePresetAs (int slot);
     void showLibrary();
+    /** USB-MIDI attach / flash (FM-1CeptionBridge). */
+    void showDevice (const juce::File& package = {});
     /** The engine's AutoSample window (one at a time: another engine's replaces it). */
     void showAutoSample (int slot);
 
     FM1CeptionProcessor& proc;
     juce::SharedResourcePointer<fm1c::SharedFirmwareLibrary> library;
     std::unique_ptr<fm1c::LibraryWindow> libraryWindow;
+    std::unique_ptr<fm1c::DeviceWindow> deviceWindow;
     std::unique_ptr<fm1c::AutoSampleWindow> autoSampleWindow;
     juce::LookAndFeel_V4 lnf;
     juce::TextButton menuButton { "MENU" };
@@ -133,6 +137,7 @@ private:
     juce::TooltipWindow tooltips { this, 700 };
     Constrainer constrainer;
     int seenLayout = -1, seenEngines = -1, seenViewLayout = -1, seenViewOptions = -1, seenSelected = -1;
+    juce::uint32 screenMaintainTick = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FM1CeptionEditor)
 };

@@ -92,6 +92,69 @@ impl Unpacked {
     }
 }
 
+/// The package stream the running firmware's M-UPGRADE handler reads (`spec/08-update-package.md` §7).
+pub struct UpgradePkg {
+    pub identity: String,
+    pub logical: Vec<u8>,
+    /// Byte offset in `logical` of the flash image entry (type 0).
+    pub flash_offset: usize,
+    pub flash_len: usize,
+    /// Resource region length (type 101), if present — used for install progress totals.
+    pub res_len: usize,
+}
+
+/// Bumped when M-UPGRADE logical layout changes (host + plugin must match).
+pub const INSTALLER_LOGICAL_TAG: &str = "installer-logical-v1";
+
+/// Logical byte stream the FM-1 updater reads over M-UPGRADE (Shrub `installer.js` `parsePackage`).
+pub fn installer_logical(file: &[u8]) -> Result<Vec<u8>, String> {
+    if file.len() < 960 {
+        return Err("too short for installer logical image".into());
+    }
+    let mut logical = Vec::with_capacity(file.len() - 20);
+    for i in 0..20 {
+        logical.extend_from_slice(&file[i * 0x30..i * 0x30 + 0x2f]);
+    }
+    logical.extend_from_slice(&file[960..]);
+    Ok(logical)
+}
+
+/// Parse a `.fwsc` for USB-MIDI installation (step 1 and step 2).
+pub fn upgrade_pkg(file: &[u8]) -> Result<UpgradePkg, String> {
+    if file.len() < 0x2000 {
+        return Err("file too small for an FM-1 package".into());
+    }
+    let (blocks, identity) = container(file);
+    let (_stream, entries) = match directory(file, blocks) {
+        Ok(v) => v,
+        Err(_) if blocks != 20 => directory(file, 20)?,
+        Err(e) => return Err(e),
+    };
+    let logical = installer_logical(file)?;
+    let flash = entries.iter().find(|e| u16le(e, 0) == 0).ok_or("no flash image entry")?;
+    let flash_offset = u32le(flash, 8) as usize;
+    let flash_len = u32le(flash, 12) as usize;
+    let flash_crc = u16le(flash, 4);
+    let data = logical
+        .get(flash_offset..flash_offset + flash_len)
+        .ok_or("truncated flash image")?;
+    if crc16(data) != flash_crc {
+        return Err("flash image CRC mismatch".into());
+    }
+    let res_len = entries
+        .iter()
+        .find(|e| u16le(e, 0) == RES_TYPE)
+        .map(|e| u32le(e, 12) as usize)
+        .unwrap_or(0);
+    Ok(UpgradePkg {
+        identity,
+        logical,
+        flash_offset,
+        flash_len,
+        res_len,
+    })
+}
+
 /// The header of a package: blocks of 0x30 bytes whose last byte is a marker, `identity[i] +
 /// i + 1` while the identity lasts and 0x7D after it (fm1-to-smk37 docs/02, 2.2). FM-1
 /// packages have 20 blocks; SMK-37 Pro v016 has 36 (14 identity characters, 22 x 0x7D): blocks

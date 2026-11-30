@@ -65,4 +65,13 @@ test("the Hub's newcomers: listed with a package, not in the catalog by either i
   assert.equal(asked, 1 + 2, 'one catalog read, then the old and the new package');
   // a Hub that cannot be read: nothing new, the page as it is
   assert.deepEqual(await hubNewcomers(catalog, async () => new Response('', { status: 503 })), []);
+  // a Hub package of a firmware we run as our own WebAssembly is not a second, untested entry
+  const shrubHub = { firmwares: [
+    { id: 'shrub', name: 'SHRUB', pkg: 'fw/SHRUB.fwsc', version: '1.43', author: 'Xfer', what: 'the package' },
+    { id: 'shrub-os', name: 'SHRUB', pkg: 'fw/shrub-os.fwsc', version: '9', author: 'Xfer', what: 'same name' },
+    { id: 'caravel', name: 'Caravel', pkg: 'fw/caravel-0.11.0.fwsc', version: '0.11.0', author: 'a', repo: 'bonszaimusic/caravel', what: 'stays' },
+  ] };
+  const owned = { skipped: {}, firmwares: [{ id: 'shrub', name: 'SHRUB', wasm: 'https://shrub.audio/sim/shrub_sim.wasm' }] };
+  const kept = await hubNewcomers(owned, async (url) => url.endsWith('catalog.json') ? new Response(JSON.stringify(shrubHub)) : new Response('', { status: 404 }));
+  assert.deepEqual(kept.map((f) => f.id), ['caravel']);
 });

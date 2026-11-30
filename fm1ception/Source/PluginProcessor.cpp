@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include "fm1ception_device.h"
 
 namespace
 {
@@ -125,6 +126,7 @@ void FM1CeptionProcessor::startEngine (Slot& s)
     if (! s.parkedPackage.isEmpty()
         && ! bootEngine (h->get(), s.parkedName, s.parkedPackage, s.parkedFlash, s.parkedMachine))
         h->post ("The saved flash was unreadable: booted without it", 8000);
+    h->setPackageFile (s.packageFile);
     s.parkedName.clear();
     s.parkedPackage.reset();
     s.parkedFlash.reset();
@@ -149,6 +151,7 @@ void FM1CeptionProcessor::stopEngine (Slot& s)
         return;
 
     s.parkedName = s.handle->firmwareName();
+    s.packageFile = s.handle->getPackageFile();
     s.parkedPackage = s.handle->package();
     s.parkedMachine = s.handle->saveState();
     s.parkedFlash = s.handle->flash();
@@ -185,6 +188,16 @@ std::shared_ptr<fm1c::EngineHandle> FM1CeptionProcessor::engine (int slot) const
         return {};
     const juce::ScopedLock sl (slotsLock);
     return slots[(size_t) slot].handle;
+}
+
+juce::File FM1CeptionProcessor::packageFile (int slot) const
+{
+    if (auto h = engine (slot))
+        return h->getPackageFile();
+    if (! juce::isPositiveAndBelow (slot, kMaxEngines))
+        return {};
+    const juce::ScopedLock sl (slotsLock);
+    return slots[(size_t) slot].packageFile;
 }
 
 void FM1CeptionProcessor::setClock (int slot, int mhz)
@@ -233,6 +246,11 @@ void FM1CeptionProcessor::runFileJob (int slot, const juce::File& file, bool exp
         char msg[512] {};
         const int r = exporting ? fm1e_export_file (h->get(), path.c_str(), msg, sizeof (msg))
                                 : fm1e_load_file (h->get(), path.c_str(), msg, sizeof (msg));
+        if (! exporting && r == 0)
+        {
+            const auto loaded = juce::File (juce::String (path));
+            h->setPackageFile (loaded.hasFileExtension ("fwsc") ? loaded : juce::File());
+        }
         h->post (juce::String::fromUTF8 (msg), r == 0 ? 3500 : 8000);
         h->fileJob = false;
     });
@@ -256,6 +274,7 @@ juce::Result FM1CeptionProcessor::loadFileNow (int slot, const juce::File& file)
     const auto path = file.getFullPathName().toStdString();
     if (fm1e_load_file (h->get(), path.c_str(), msg, sizeof (msg)) != 0)
         return juce::Result::fail (juce::String::fromUTF8 (msg));
+    h->setPackageFile (file.hasFileExtension ("fwsc") ? file : juce::File());
     return juce::Result::ok();
 }
 
@@ -346,6 +365,7 @@ juce::Result FM1CeptionProcessor::loadPreset (int slot, const juce::File& file)
     setAudioHz (slot, (int) preset.getProperty ("audioHz", FM1E_RATE));
     if (! bootEngine (h->get(), preset.getProperty ("name").toString(), *pkg, flash, machine))
         return fail ("its flash was unreadable: booted the firmware without it");
+    h->setPackageFile ({});
     h->post ("Loaded preset " + file.getFileNameWithoutExtension());
     return juce::Result::ok();
 }
@@ -355,6 +375,7 @@ void FM1CeptionProcessor::initEngine (int slot)
     if (auto h = engine (slot))
     {
         fm1e_unload (h->get());
+        h->setPackageFile ({});
         h->post ("Engine initialised");
     }
 }
@@ -383,6 +404,7 @@ void FM1CeptionProcessor::duplicateToAll (int slot)
     const int mhz = getClock (slot);
     const int audioHz = getAudioHz (slot);
     const float master = slots[(size_t) slot].master->get();
+    const auto pkgFile = src->getPackageFile();
     std::vector<std::shared_ptr<fm1c::EngineHandle>> targets;
     for (int i = 0; i < numEngines.load(); ++i)
     {
@@ -405,7 +427,7 @@ void FM1CeptionProcessor::duplicateToAll (int slot)
     }
 
     src->post ("Duplicating to " + juce::String ((int) targets.size()) + " engines...", 60000);
-    juce::Thread::launch ([src, targets, mhz, audioHz, from = slot + 1]
+    juce::Thread::launch ([src, targets, mhz, audioHz, pkgFile, from = slot + 1]
     {
         // the whole machine, so the copies are where it is: the preset as edited, the same screen
         const auto machine = src->saveState();
@@ -423,6 +445,8 @@ void FM1CeptionProcessor::duplicateToAll (int slot)
             fm1e_set_clock (h->get(), (juce::uint32) mhz);
             fm1e_set_audio_hz (h->get(), (juce::uint32) audioHz);
             const bool ok = bootEngine (h->get(), name, pkg, flash, machine);
+            if (ok)
+                h->setPackageFile (pkgFile);
             h->post (ok ? "Duplicated from engine " + juce::String (from) : juce::String ("Not duplicated"), 8000);
         }
         src->post ("Duplicated to " + juce::String ((int) targets.size()) + " engines");
@@ -514,6 +538,10 @@ void FM1CeptionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int n = buffer.getNumSamples();
     buffer.clear();
     if (n <= 0 || buffer.getNumChannels() == 0)
+        return;
+    // A firmware update holds every engine. Stay silent and do not pull frames, or the
+    // machine threads wake up and run again.
+    if (fm1d_busy())
         return;
 
     // each enabled output pair's channels (null: off); bus 0 is the main output
@@ -742,12 +770,15 @@ void FM1CeptionProcessor::getStateInformation (juce::MemoryBlock& destData)
 
             const auto name = s.handle != nullptr ? s.handle->firmwareName() : s.parkedName;
             const auto pkg = s.handle != nullptr ? s.handle->package() : s.parkedPackage;
+            const auto pkgPath = s.handle != nullptr ? s.handle->getPackageFile() : s.packageFile;
             if (! pkg.isEmpty())
             {
                 // (the machine first: the flash that goes with it comes with it)
                 const auto machine = s.handle != nullptr ? s.handle->saveState() : s.parkedMachine;
                 slot.setProperty ("name", name, nullptr);
                 slot.setProperty ("package", pkg, nullptr);
+                if (pkgPath.existsAsFile())
+                    slot.setProperty ("packageFile", pkgPath.getFullPathName(), nullptr);
                 slot.setProperty ("flash", s.handle != nullptr ? s.handle->flash() : s.parkedFlash, nullptr);
                 if (! machine.isEmpty())
                     slot.setProperty ("machine", machine, nullptr);
@@ -808,6 +839,10 @@ void FM1CeptionProcessor::setStateInformation (const void* data, int sizeInBytes
             if (const auto* mb = slot.getProperty ("machine").getBinaryData())
                 machine = *mb;
             name = slot.getProperty ("name").toString();
+            juce::File pkgFile (slot.getProperty ("packageFile").toString());
+            if (pkg.isEmpty() || ! pkgFile.existsAsFile())
+                pkgFile = juce::File();
+            s.packageFile = pkgFile;
 
             if (s.handle != nullptr)
             {
@@ -818,6 +853,7 @@ void FM1CeptionProcessor::setStateInformation (const void* data, int sizeInBytes
                     fm1e_unload (e);
                 else
                     bootEngine (e, name, pkg, flash, machine);
+                s.handle->setPackageFile (pkgFile);
             }
             else
             {

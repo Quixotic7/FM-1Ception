@@ -1,5 +1,6 @@
 #include "PluginEditor.h"
 #include "Theme.h"
+#include "fm1ception_device.h"
 
 using namespace fm1c;
 
@@ -444,6 +445,11 @@ void FM1CeptionEditor::timerCallback()
         v->refresh();
     }
     meter.push (proc.takePeaks());
+    if ((juce::Time::getMillisecondCounter() & ~2047u) != screenMaintainTick)
+    {
+        screenMaintainTick = juce::Time::getMillisecondCounter() & ~2047u;
+        fm1d_screen_maintain();
+    }
     if (tabs.isVisible())
         tabs.repaint();
 }
@@ -677,6 +683,7 @@ void FM1CeptionEditor::showMainMenu()
     };
 
     m.addItem ("Firmware Library...", [safe] { if (safe) safe->showLibrary(); });
+    m.addItem ("Attached FM-1...", [safe] { if (safe) safe->showDevice(); });
     perEngine ("Load Firmware", false, [] (FM1CeptionEditor& e, int i) { e.chooseFile (i, false); });
     if (n == 1)
     {
@@ -779,6 +786,7 @@ void FM1CeptionEditor::showEngineMenu (int slot, int lcdRow)
     juce::PopupMenu m;
     m.addSectionHeader (engineLabel (slot));
     m.addItem ("Firmware Library...", [safe] { if (safe) safe->showLibrary(); });
+    m.addItem ("Attached FM-1...", [safe] { if (safe) safe->showDevice(); });
     m.addItem ("Load Firmware...", [safe, slot] { if (safe) safe->chooseFile (slot, false); });
     m.addSubMenu ("Presets", presetsMenu (slot, true));
     m.addItem ("Save Preset (Machine State)...", loaded, false, [safe, slot] { if (safe) safe->savePresetAs (slot); });
@@ -898,8 +906,70 @@ void FM1CeptionEditor::showLibrary()
             selectEngine (slot);
         };
         libraryWindow = std::make_unique<LibraryWindow> (library->library, &library->cloud, std::move (engines), &library->screens);
+        juce::Component::SafePointer<FM1CeptionEditor> safe (this);
+        libraryWindow->view().setFlashToDevice ([safe] (const juce::File& f)
+        {
+            if (safe)
+                safe->showDevice (f);
+        });
     }
     libraryWindow->show();
+}
+
+void FM1CeptionEditor::showDevice (const juce::File& package)
+{
+    if (deviceWindow == nullptr)
+    {
+        deviceWindow = std::make_unique<fm1c::DeviceWindow>();
+        juce::Component::SafePointer<FM1CeptionEditor> safe (this);
+        deviceWindow->onClose = [safe]
+        {
+            if (safe)
+                juce::MessageManager::callAsync ([safe] { if (safe) safe->deviceWindow.reset(); });
+        };
+    }
+    auto& view = deviceWindow->view();
+    view.queryFirmwares = [this]
+    {
+        std::vector<fm1c::DeviceView::EngineFirmware> list;
+        for (int i = 0; i < proc.getNumEngines(); ++i)
+        {
+            auto h = proc.engine (i);
+            if (h == nullptr || ! h->hasFirmware())
+                continue;
+            auto file = proc.packageFile (i);
+            if (! file.existsAsFile())
+            {
+                const auto name = h->firmwareName();
+                juce::File only;
+                int matches = 0;
+                for (const auto& item : library->library.items())
+                {
+                    if (! item.isPackage || ! item.file.existsAsFile())
+                        continue;
+                    if (item.parsedName.equalsIgnoreCase (name) || item.name().equalsIgnoreCase (name)
+                        || item.file.getFileNameWithoutExtension().equalsIgnoreCase (name))
+                    {
+                        only = item.file;
+                        ++matches;
+                    }
+                }
+                if (matches == 1)
+                    file = only;
+            }
+            if (file.existsAsFile())
+                list.push_back ({ i, engineLabel (i), file });
+        }
+        return list;
+    };
+    view.querySelected = [this] { return proc.getSelected(); };
+    if (package != juce::File())
+        view.setPackage (package);
+    else
+        view.applyEngineDefault();
+    deviceWindow->toFront (true);
+    deviceWindow->setVisible (true);
+    deviceWindow->view().openAndScan();
 }
 
 void FM1CeptionEditor::showAutoSample (int slot)

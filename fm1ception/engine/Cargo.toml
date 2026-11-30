@@ -11,6 +11,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 fm1-core = { path = "../../crates/fm1-core" }
 fm1-soc = { path = "../../crates/fm1-soc", features = ["state"] }
+fm1-bridge = { path = "../../crates/fm1-bridge" }
 rtrb = "0.3"
 base64 = "0.22"
 serde = { version = "1", features = ["derive"] }

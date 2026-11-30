@@ -69,12 +69,26 @@ public:
 
     bool hasFirmware() const { return fm1e_package (e, nullptr, 0) > 0; }
 
+    /** The .fwsc this engine was loaded from, if it still is that file. */
+    void setPackageFile (juce::File f)
+    {
+        const juce::ScopedLock sl (lock);
+        packageFile = std::move (f);
+    }
+
+    juce::File getPackageFile() const
+    {
+        const juce::ScopedLock sl (lock);
+        return packageFile;
+    }
+
     std::atomic<bool> fileJob { false };
 
 private:
     Fm1e* const e;
     juce::CriticalSection lock;
     juce::String message;
+    juce::File packageFile;
     juce::uint32 until = 0;
 
     JUCE_DECLARE_NON_COPYABLE (EngineHandle)

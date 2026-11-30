@@ -3,6 +3,18 @@
   "default": "felucca",
   "firmwares": [
     {
+      "id": "shrub",
+      "name": "SHRUB",
+      "version": "",
+      "author": "Xfer Records",
+      "license": "shrub.audio",
+      "about": "Our firmware, run here as its own WebAssembly engine (the same shrub_sim.wasm as shrub.audio/play), not as an emulated FM-1 processor. The panel, presets, sequencer and sound are the device's, at a few percent of one core.",
+      "repo": "https://shrub.audio/",
+      "wasm": "https://shrub.audio/sim/shrub_sim.wasm",
+      "wasmVersion": "https://shrub.audio/editor/build.json",
+      "installer": "https://shrub.audio/editor/install"
+    },
+    {
       "id": "mvave",
       "name": "M-VAVE stock firmware",
       "version": "",

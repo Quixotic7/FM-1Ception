@@ -210,6 +210,8 @@ private:
     };
     void takeLists (const std::vector<Fetched>&, const HubIndex*);
     void remerge (const HubIndex&);
+    /** The app's library gets SHRUB.fwsc from shrub.audio, kept at the version the site publishes. */
+    void ensureLocalShrub();
     void finished (const Entry&, const juce::File&, const juce::String& version, const juce::String& url,
                    const juce::String& sha256, const juce::String& error);
     juce::File failuresPath() const;

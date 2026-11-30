@@ -29,7 +29,7 @@ async function patient(url, opts) {
 }
 for (const f of cat.firmwares) {
   if (want.size && !want.has(f.id)) continue;
-  if (f.byo) continue;                     // M-VAVE's own: fm1-live --fwsc FM-1.fwsc
+  if (f.byo || f.wasm) continue;           // M-VAVE's own, or SHRUB's native WebAssembly (no .fwsc)
   try {
     failed.length = 0;
     const { bytes, url } = await fetchPackage(f, patient);

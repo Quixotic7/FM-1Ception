@@ -2088,6 +2088,8 @@ void LibraryView::showRowMenu (int row)
     for (int i = 0; i < engines.count(); ++i)
         load.addItem (engines.label (i), [safe, i, file] { if (safe) safe->loadInto (i, file); });
     m.addSubMenu ("Load to Engine", load);
+    if (flashToDevice)
+        m.addItem ("Flash to FM-1...", [safe, file, fn = flashToDevice] { if (safe) fn (file); });
     m.addSeparator();
 
     const auto cats = categoryMenu (files);

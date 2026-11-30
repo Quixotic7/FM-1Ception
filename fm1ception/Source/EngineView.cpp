@@ -1,6 +1,7 @@
 #include "EngineView.h"
 #include "FirmwarePrefs.h"
 #include "Theme.h"
+#include "fm1ception_device.h"
 
 namespace fm1c
 {
@@ -540,7 +541,9 @@ void EngineView::refresh()
         }
     }
 
-    if (handle != nullptr)
+    // Frozen while a firmware update holds the engines. Refreshing here would keep
+    // copying the screen and pushing it at the panel.
+    if (handle != nullptr && ! fm1d_busy())
     {
         std::array<float, FM1E_LEDS> fractions {};
         Fm1eStatus st {};
@@ -588,6 +591,35 @@ void EngineView::refresh()
         }
         if (screen)
             repaintScreen (kScreen);
+        if (proc.getSelected() == index)
+        {
+            if (hasFirmware)
+                fm1d_screen_frame (lcdRaw.data(), (uint32_t) FM1E_LCD_W, (uint32_t) FM1E_LCD_H);
+            fm1d_screen_leds (hasFirmware ? fractions.data() : nullptr, hasFirmware ? (uint32_t) FM1E_LEDS : 0);
+        }
+    }
+
+    if (proc.getSelected() == index && handle != nullptr && ! fm1d_busy())
+    {
+        Fm1dPanelEvent ev;
+        while (fm1d_panel_poll (&ev))
+        {
+            auto* h = handle->get();
+            if (ev.kind == 1 && ev.id < 27)
+                fm1e_key (h, (juce::uint8) (14 + ev.id), ev.value != 0);
+            else if (ev.kind == 2 && ev.id < 14)
+            {
+                static const juce::uint8 kBtn[] = { 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 0, 1 };
+                fm1e_key (h, kBtn[ev.id], ev.value != 0);
+            }
+            else if (ev.kind == 3 && ev.id < 7)
+            {
+                static const juce::uint8 kEnc[] = { 0, 6, 1, 2, 3, 4, 5 };
+                fm1e_enc (h, kEnc[ev.id], ev.value);
+            }
+            else if (ev.kind == 4)
+                fm1e_set_master (h, (float) ev.value / 1023.0f);
+        }
     }
 
     juce::String left, right;

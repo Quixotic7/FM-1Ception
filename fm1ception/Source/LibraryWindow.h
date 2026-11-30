@@ -66,6 +66,9 @@ public:
     /** What the table shows now, then the folder looked through again. */
     void refreshFromLibrary();
 
+    /** Right-click > Flash to FM-1 (Attached FM-1 window). */
+    void setFlashToDevice (std::function<void (const juce::File&)> fn) { flashToDevice = std::move (fn); }
+
     /** "Oct 31, 2026  6:50 AM": the tooltips'. */
     static juce::String formatDate (juce::Time);
     /** "2026-10-31": the table's. */
@@ -206,6 +209,7 @@ private:
     bool sortForwards = true;
     juce::File editingName;
     juce::String status, emptyNote;
+    std::function<void (const juce::File&)> flashToDevice;
 
     static constexpr int kBarH = 40, kFilterH = 36, kStatusH = 22, kTabW = 58, kSourceW = 100;
     /** Narrower than this, the window has no room for the info panel. */

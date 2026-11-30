@@ -1,5 +1,6 @@
 #include "CloudCatalog.h"
 #include "fm1ception_engine.h"
+#include <algorithm>
 #include <cstring>
 #include <optional>
 #include <set>
@@ -708,6 +709,7 @@ CloudCatalog::CloudCatalog (FirmwareLibrary& lib, juce::File c, std::vector<juce
     loadCache();
     reindex();
     library.addChangeListener (this);
+    ensureLocalShrub();
 }
 
 CloudCatalog::~CloudCatalog()
@@ -747,6 +749,64 @@ void CloudCatalog::remerge (const HubIndex& hub)
 {
     list = merge (lists);
     applyHub (list, hub);
+    // The remote lists' SHRUB has no package of its own. Ours is the file shrub.audio publishes,
+    // kept in the local library (ensureLocalShrub), so the Cloud row would only be a duplicate.
+    list.erase (std::remove_if (list.begin(), list.end(), [] (const Entry& e)
+    {
+        return FirmwareLibrary::normalise (e.id) == "shrub" || FirmwareLibrary::normalise (e.name) == "shrub";
+    }), list.end());
+}
+
+void CloudCatalog::ensureLocalShrub()
+{
+    // Tests build a catalog from a copy of the lists and must not fetch or write the user's library.
+    if (cache != defaultCache())
+        return;
+    auto root = library.getRoot();
+    if (root == juce::File())
+    {
+        root = FirmwareLibrary::defaultRoot();
+        if (! root.createDirectory())
+            return;
+        library.setRoot (root);
+    }
+    const auto dest = root.getChildFile ("SHRUB.fwsc");
+    const auto stamp = root.getChildFile ("SHRUB.fwsc.version");
+    ++inFlight;
+    pool.addJob ([this, dest, stamp]
+    {
+        auto done = [this] (const juce::File& file, const juce::String& version)
+        {
+            post ([this, file, version]
+            {
+                --inFlight;
+                if (file.existsAsFile())
+                    library.adopt (file, "shrub@" + version, "https://shrub.audio/");
+            });
+        };
+        if (quitting)
+            return done ({}, {});
+        juce::MemoryBlock meta;
+        const auto metaError = fetch (juce::URL ("https://shrub.audio/editor/build.json"), meta, 1u << 16, quitting);
+        const auto version = metaError.isEmpty() ? textOf (juce::JSON::parse (meta.toString())["firmware"]).trim() : juce::String();
+        if (version.isEmpty() || quitting)
+            return done ({}, {});
+        if (dest.existsAsFile() && stamp.existsAsFile() && stamp.loadFileAsString().trim() == version)
+            return done (dest, version);
+        juce::MemoryBlock pkg;
+        auto error = fetch (juce::URL ("https://shrub.audio/editor/firmware/SHRUB.fwsc"), pkg, kMaxPackage, quitting);
+        if (error.isEmpty() && packageDigest (pkg).isEmpty())
+            error = "shrub.audio did not send an FM-1 package";
+        if (error.isEmpty())
+        {
+            juce::TemporaryFile tmp (dest);
+            if (! tmp.getFile().replaceWithData (pkg.getData(), pkg.getSize()) || ! tmp.overwriteTargetFileWithTemporary())
+                error = "Could not write " + dest.getFullPathName();
+            else if (! stamp.replaceWithText (version + "\n"))
+                error = "Could not write " + stamp.getFullPathName();
+        }
+        done (error.isEmpty() ? dest : juce::File(), error.isEmpty() ? version : juce::String());
+    });
 }
 
 const CloudCatalog::Entry* CloudCatalog::find (const juce::String& key) const

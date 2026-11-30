@@ -20,9 +20,10 @@ const OURS = { salt: "felucca-salt", floyd: "sloop-floyd", sloopbanks: "sloop-ba
 const SKIP = {
   "vibe-link": "crashes in the emulator a second or two after boot (a CPU exception at 0x0200338E: its own crash screen); held back until that is understood",
   lsdjburrito: "boots to its instructions, but makes no audio until an LSDJ song is sent to it over USB from its web page, which the emulator's page cannot do",
+  shrub: "runs as shrub.audio's own WebAssembly (shrub_sim.wasm), not as an emulated package",
 };
 // first in the list (the page's default first), then by id
-const FIRST = ["mvave", "felucca", "felucca-salt"];
+const FIRST = ["mvave", "shrub", "felucca", "felucca-salt"];
 
 const arg = process.argv.find((a) => a.startsWith("--catalog="));
 const hub = arg ? JSON.parse(readFileSync(arg.slice(10))) : await (await fetch(HUB + "catalog.json")).json();
@@ -94,8 +95,10 @@ const listed = new Set();
 for (const h of hub.firmwares) {
   if (!h.pkg) continue;
   const id = ourId(h);
+  // A skipped Hub firmware, or one we ship ourselves as WebAssembly, must not take our entry's place.
+  const ownWasm = own.find((f) => f.id === id && f.wasm);
+  if (SKIP[h.id] || SKIP[id] || ownWasm) continue;
   listed.add(id);
-  if (SKIP[h.id]) continue;
   const o = old.get(id) || {};
   firmwares.push({
     id,

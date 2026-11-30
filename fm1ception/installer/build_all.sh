@@ -22,7 +22,7 @@ LOGS="$ROOT/build-logs"
 OUT="$ROOT/Installers"
 mkdir -p "$LOGS" "$OUT"
 
-DO_MAC=0; DO_WIN=0; DO_LINUX=0; MAC_ARGS=(); WIN_ARGS=""; LINUX_ARGS=(--arch arm64)
+DO_MAC=0; DO_WIN=0; DO_LINUX=0; MAC_ARGS=(); WIN_ARGS=""; LINUX_ARGS=(--arch all)
 for arg in "$@"; do
     case "$arg" in
         mac|macos)     DO_MAC=1 ;;

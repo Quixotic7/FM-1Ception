@@ -47,6 +47,20 @@ function jitImports(exports, stats) {
 // when it may run a whole DMA half buffer ahead; fm1_render raises the cap by the rest of the half
 // buffer when ahead is less (?ahead=256 with 512-frame halves). Without the pace (?ahead=0) a
 // quantum may have to run a whole half buffer's time, so it keeps 20 ms.
+// SHRUB's own engine (shrub_sim.wasm). The page's matrix ids: buttons 0 OCT- .. 13 REC, keys 14..40;
+// encoders 0 SELECT, 1 ALGORITHM, 2..5 knobs, 6 PRESETS. The engine wants its own order.
+const SHRUB_BTN = [12, 13, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+const SHRUB_ENC = [0, 2, 3, 4, 5, 6, 1];
+function shrubEvent(x, m) {
+  if (m.type === "key") {
+    if (m.id >= 14) x.ss_event(1, m.id - 14, m.down ? 1 : 0);
+    else if (m.id < SHRUB_BTN.length) x.ss_event(2, SHRUB_BTN[m.id], m.down ? 1 : 0);
+  } else if (m.type === "enc" && m.enc < SHRUB_ENC.length) x.ss_event(3, SHRUB_ENC[m.enc], m.clicks | 0);
+  else if (m.type === "pot") x.ss_master(m.value >>> 0);
+  else if (m.type === "midi" && m.bytes?.length >= 1 && m.bytes[0] >= 0x80 && m.bytes[0] < 0xf0)
+    x.ss_midi(m.bytes[0], m.bytes[1] ?? 0, m.bytes[2] ?? 0);
+}
+
 const AHEAD_FRAMES = 1024;
 function budgets(mhz, frames) {
   return { boot: mhz * 1e6 * 0.02, play: mhz * 1e6 * 1.5 * frames / sampleRate };
@@ -151,12 +165,22 @@ class Fm1 extends AudioWorkletProcessor {
       } else if (m.type === "cancel-boot") {
         ++this.bootToken;
         this.x = null;
+        this.native = null;
         this.snapshots = [];
       } else if (m.type === "snapshot" && !this.x) {
         this.port.postMessage({ type: "snapshot", seq: m.seq, request: m.request, unavailable: true });
       } else if (this.x) {
+        if (this.native === "shrub" && (m.type === "key" || m.type === "enc" || m.type === "pot" || m.type === "midi")) {
+          shrubEvent(this.x, m);
+          return;
+        }
         if (m.type === "snapshot") {
           if (m.seq !== this.seq) return;
+          if (this.native === "shrub") {
+            if (m.pause) this.paused = true;
+            this.port.postMessage({ type: "snapshot", seq: this.seq, request: m.request, unavailable: true });
+            return;
+          }
           this.snapshots.push({ ...m, started: now() });
           this.flushSnapshots();
         } else if (m.type === "cancel-snapshot") this.snapshots = this.snapshots.filter(r => r.request !== m.request);
@@ -172,6 +196,7 @@ class Fm1 extends AudioWorkletProcessor {
   }
 
   async boot(m, token) {
+    if (m.native === "shrub") return this.bootShrub(m, token);
     // the module arrives as bytes: a compiled WebAssembly.Module does not cross into the
     // AudioWorklet's scope (Chrome delivers it as a messageerror). Compiled once, here: on a
     // phone compiling it again on every firmware change takes a noticeable while
@@ -217,6 +242,7 @@ class Fm1 extends AudioWorkletProcessor {
     }
     this.kalimba.voices = [];
     this.x = x;                         // (a reboot replaces the whole instance)
+    this.native = null;
     this.mhz = m.mhz;
     this.ahead = ahead;
     this.budget = budgets(m.mhz, 128).boot;
@@ -292,7 +318,82 @@ class Fm1 extends AudioWorkletProcessor {
     x.fm1_usb_push(frames);
   }
 
+  async bootShrub(m, token) {
+    const mod = await WebAssembly.compile(m.wasm);
+    if (token !== this.bootToken) return;
+    const x = new WebAssembly.Instance(mod, {}).exports;
+    x._initialize?.();
+    const n = x.ss_flash_size();
+    if (m.flash?.byteLength === n) new Uint8Array(x.memory.buffer, x.ss_flash(), n).set(new Uint8Array(m.flash));
+    x.ss_master((m.master ?? 900) >>> 0);
+    x.ss_boot((Math.random() * 0x100000000) >>> 0);
+    if (token !== this.bootToken) return;
+    this.x = x;
+    this.native = "shrub";
+    this.seq = m.seq;
+    this.paused = false;
+    this.lcdRev = -1;
+    this.flashVer = x.ss_flash_version();
+    this.flashAt = 0;
+    this.cost = 0;
+    this.blocks = 0;
+    this.port.postMessage({ type: "booted", seq: m.seq, board: 0, native: "shrub" });
+  }
+
+  processShrub(outputs) {
+    const x = this.x, out = outputs[0];
+    if (!x || this.paused) return true;
+    const n = out[0].length;
+    const t0 = now();
+    try {
+      for (let at = 0; at < n; at += 128) {
+        const k = Math.min(128, n - at);
+        const a = new Float32Array(x.memory.buffer, x.ss_render(k), 2 * k);
+        for (let i = 0; i < k; i++) {
+          out[0][at + i] = a[2 * i];
+          if (out[1]) out[1][at + i] = a[2 * i + 1];
+        }
+      }
+    } catch (err) {
+      this.x = null;
+      this.native = null;
+      this.port.postMessage({ type: "error", seq: this.seq, fatal: true, message: `render: ${err}` });
+      return true;
+    }
+    const dt = now() - t0;
+    this.cost += dt;
+    if (++this.blocks % 3) return true;
+    const msg = { type: "frame", seq: this.seq, lcd: null, leds: null, ms: x.ss_ms(),
+      short: 0, halted: 0, jit: null, pads: null, playing: true,
+      busy: dt, worst: dt, emulated: dt, idle: 0, quanta: 1, frames: n };
+    const transfer = [];
+    const v = x.ss_lcd_version();
+    if (v !== this.lcdRev) {
+      this.lcdRev = v;
+      msg.lcd = new Uint16Array(x.memory.buffer, x.ss_lcd(), 240 * 240).slice();
+      transfer.push(msg.lcd.buffer);
+    }
+    msg.leds = new Float32Array(x.memory.buffer, x.ss_leds(), 41).slice();
+    transfer.push(msg.leds.buffer);
+    if (this.blocks % 345 === 0) {
+      msg.load = { mean: this.cost / (345 * 128 / sampleRate * 1000) };
+      this.cost = 0;
+    }
+    const f = x.ss_flash_version();
+    if (f !== this.flashVer) {
+      this.flashVer = f;
+      this.flashAt = x.ss_ms() || 1;
+    } else if (this.flashAt && x.ss_ms() - this.flashAt >= 400) {
+      this.flashAt = 0;
+      msg.shrubFlash = new Uint8Array(x.memory.buffer, x.ss_flash(), x.ss_flash_size()).slice();
+      transfer.push(msg.shrubFlash.buffer);
+    }
+    this.port.postMessage(msg, transfer);
+    return true;
+  }
+
   process(_inputs, outputs) {
+    if (this.native === "shrub") return this.processShrub(outputs);
     const out = outputs[0];
     const x = this.x;
     if (!x || this.paused) return true;

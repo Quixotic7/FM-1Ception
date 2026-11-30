@@ -160,6 +160,13 @@ export async function hubNewcomers(catalog, fetchFn = fetch) {
     if (f.hub) known.add(f.hub);
   }
   const skipped = catalog.skipped || {};
+  const norm = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Our own engine (SHRUB's WebAssembly) stays the only entry of that name: the Hub's package is not a second one.
+  const wasmOwned = new Set();
+  for (const f of catalog.firmwares) if (f.wasm) {
+    wasmOwned.add(norm(f.id));
+    wasmOwned.add(norm(f.name));
+  }
   let hub;
   try {
     hub = await hubCatalog(fetchFn);
@@ -168,7 +175,7 @@ export async function hubNewcomers(catalog, fetchFn = fetch) {
   }
   const out = [];
   for (const h of hub?.firmwares || []) {
-    if (!h.pkg || known.has(h.id) || skipped[h.id]) continue;
+    if (!h.pkg || known.has(h.id) || skipped[h.id] || wasmOwned.has(norm(h.id)) || wasmOwned.has(norm(h.name))) continue;
     out.push({
       id: h.id,
       name: h.name,

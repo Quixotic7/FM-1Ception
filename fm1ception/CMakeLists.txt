@@ -203,6 +203,8 @@ set(FM1C_SOURCES
     Source/AutoSampler.cpp
     Source/AutoSampleWindow.h
     Source/AutoSampleWindow.cpp
+    Source/DeviceWindow.h
+    Source/DeviceWindow.cpp
     Source/Theme.h
 )
 source_group("Plugin" FILES ${FM1C_SOURCES})

@@ -201,7 +201,10 @@ if (DEVICE === "fm1") {
       scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     });
     const links = el("div", "links");
-    if (f.byo) links.append(link(f.download, `download ${DEV.stock}`), link(f.repo, "notes ↗"));
+    if (f.wasm) {
+      links.append(link(f.repo, "shrub.audio ↗"));
+      if (f.installer) links.append(link(f.installer, "install on an FM-1 ↗"));
+    } else if (f.byo) links.append(link(f.download, `download ${DEV.stock}`), link(f.repo, "notes ↗"));
     else {
       links.append(link(f.repo, `source · ${f.license} ↗`));
       // the Hub's card has the details and installs it on a real FM-1; the author's installer otherwise
@@ -279,7 +282,7 @@ let bank = null;                           // a DX7 32-voice bank for the stock 
 let loadedUrl = null;                      // the package the running machine came from
 
 function showFirmware() {
-  title.textContent = `${DEV.product} · ${fw.name} (emulated)`;
+  title.textContent = `${DEV.product} · ${fw.name}${fw.wasm ? "" : " (emulated)"}`;
   document.getElementById("usbin").hidden = !fw.usb;
   for (const [id, card] of cards) {
     card.classList.toggle("on", id === fw.id);
@@ -945,10 +948,109 @@ async function flushRunning(pause = false) {
 
 // Serialize machine replacement, including the snapshot of the old machine. Requests that
 // became obsolete while downloading are skipped; every actual boot receives an acknowledgement.
+// SHRUB's own engine: the same WebAssembly shrub.audio/play runs. Kept in this browser, and
+// replaced only by Check for firmware updates, the way a catalog package is.
+const SHRUB_WASM = "https://shrub.audio/sim/shrub_sim.wasm";
+const SHRUB_VERSION = "https://shrub.audio/editor/build.json";
+let shrubWasmBytes = null, shrubWasmHash = "";
+const shrubDb = new Promise((resolve) => {
+  try {
+    const r = indexedDB.open("fm1-shrub", 1);
+    r.onupgradeneeded = () => r.result.createObjectStore("kv");
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => resolve(null);
+  } catch { resolve(null); }
+});
+function shrubKvGet(key) {
+  return shrubDb.then((d) => new Promise((resolve) => {
+    if (!d) return resolve(null);
+    const q = d.transaction("kv").objectStore("kv").get(key);
+    q.onsuccess = () => resolve(q.result ?? null);
+    q.onerror = () => resolve(null);
+  }));
+}
+function shrubKvPut(key, value) {
+  shrubDb.then((d) => { if (d) d.transaction("kv", "readwrite").objectStore("kv").put(value, key); });
+}
+async function shrubFlashGet() {
+  const v = await shrubKvGet("flash");
+  return v instanceof Uint8Array ? v : null;
+}
+function shrubFlashPut(bytes) { shrubKvPut("flash", bytes); }
+async function shrubNote(f) {
+  try {
+    const r = await fetch(f.wasmVersion || SHRUB_VERSION, { cache: "no-cache" });
+    if (!r.ok) return;
+    const version = (await r.json()).firmware;
+    if (version) noteVersion(f, String(version));
+  } catch { /* the card keeps the version it has; the engine still runs */ }
+}
+async function shrubEngine(f, force) {
+  const url = f.wasm || SHRUB_WASM;
+  if (!force && shrubWasmBytes) return { bytes: shrubWasmBytes, hash: shrubWasmHash, url };
+  if (!force) {
+    const kept = await shrubKvGet("wasm");
+    const hash = await shrubKvGet("wasmHash");
+    if (kept instanceof Uint8Array && kept.byteLength && typeof hash === "string" && hash) {
+      shrubWasmBytes = kept;
+      shrubWasmHash = hash;
+      return { bytes: kept, hash, url };
+    }
+  }
+  const r = await fetch(url, { cache: "no-cache" });
+  if (!r.ok) throw new Error(`${url}: ${r.status}`);
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  const hash = await packageHash(bytes);
+  shrubWasmBytes = bytes;
+  shrubWasmHash = hash;
+  shrubKvPut("wasm", bytes);
+  shrubKvPut("wasmHash", hash);
+  return { bytes, hash, url };
+}
+for (const f of catalog.firmwares) if (f.wasm) shrubNote(f);
+
 function boot(options = {}) {
   const seq = ++bootSeq, f = fw, clock = mhz;
   const task = async () => {
     if (seq !== bootSeq) return false;
+    if (f.wasm) {
+      try {
+        await flushRunning(true);
+        if (seq !== bootSeq) return false;
+        const got = await shrubEngine(f, false);
+        shrubNote(f);
+        const flash = await shrubFlashGet();
+        const session = { seq, ephemeral: true, native: "shrub", entry: DEV.key + f.id,
+          record: { name: f.name, sectors: [], hash: got.hash } };
+        sessions.set(seq, session);
+        loadedUrl = got.url;
+        showFirmware();
+        down.fill(0); holds.fill(0); pointers.clear(); encClicks.fill(0);
+        frame = last = null;
+        booting = seq;
+        perf.reset();
+        const ready = new Promise((resolve, reject) => {
+          const timer = setTimeout(() => {
+            bootWaiters.delete(seq);
+            running = null;
+            node?.port.postMessage({ type: "cancel-boot", seq });
+            reject(new Error("SHRUB did not start"));
+          }, 30000);
+          bootWaiters.set(seq, { resolve, reject, timer });
+        });
+        const wasm = got.bytes.slice();
+        node.port.postMessage({ type: "boot", seq, native: "shrub", wasm: wasm.buffer,
+          flash: flash ? flash.buffer : null, master: pot });
+        status.textContent = `starting ${f.name}…`;
+        await ready;
+        return true;
+      } catch (error) {
+        booting = 0;
+        node?.port.postMessage({ type: "resume" });
+        if (seq === bootSeq) status.textContent = `${f.name}: ${error.message}`;
+        return false;
+      }
+    }
     const importedBank = bank;
     let got, trying = null;
     try {
@@ -1087,17 +1189,24 @@ function onWorklet(e) {
     if (!session || !waiter) return;
     running = session;
     for (const key of sessions.keys()) if (key !== m.seq) sessions.delete(key);
-    session.base = m.base;
-    session.observedRevision = m.revision;
-    saveSnapshot(session, m.flash, m.revision);
+    if (m.native !== "shrub") {
+      session.base = m.base;
+      session.observedRevision = m.revision;
+      saveSnapshot(session, m.flash, m.revision);
+    }
     clearTimeout(waiter.timer); bootWaiters.delete(m.seq); waiter.resolve();
     if (m.seq === bootSeq) {
       booting = 0;
       setBoard(m.board);
+      if (m.native === "shrub") {
+        status.textContent = `${fw.name} · native WebAssembly`;
+        return;
+      }
       if (m.board === 1) for (let i = 16; i < 22; i++) send({ type: "analog", idx: i, value: analog[i] });
     }
     return;
   }
+  if (m.shrubFlash) shrubFlashPut(m.shrubFlash);
   if (m.type !== "frame" || booting || m.seq !== bootSeq) return;
   if (running?.ephemeral && tryOut?.files && tryOut.told !== m.seq && m.ms >= tryOut.files.end + 500) {
     tryOut.told = m.seq;                          // (its input script has played: the machine is the visitor's)
@@ -1110,7 +1219,9 @@ function onWorklet(e) {
   const now = performance.now();
   if (!last || now - last.t > 1000) {
     perf.second(m);
-    status.textContent = (tryOutError ? `${tryOutError} · ` : "") + (m.halted ? `${fw.name}: the emulated CPU halted` :
+    status.textContent = fw.wasm
+      ? `${fw.name} · native WebAssembly · load ${m.load ? `${Math.round(m.load.mean * 100)}%` : "…"} · ${(m.ms / 1000).toFixed(1)} s`
+      : (tryOutError ? `${tryOutError} · ` : "") + (m.halted ? `${fw.name}: the emulated CPU halted` :
       `${fw.name} · ${mhz} MHz · ${perf.speedText()} · load ${perf.loadText()} · ` +
       `${(m.ms / 1000).toFixed(1)} s`);
     // (hover: what the figures mean, the JIT's work in the audio thread, and the audio's health)
@@ -1205,6 +1316,17 @@ document.getElementById("reset-save").addEventListener("click", action(async () 
 }));
 document.getElementById("update-firmware").addEventListener("click", action(async () => {
   if (fw.id === "local" || fw.byo) throw new Error("open a new .fwsc file to update this firmware");
+  if (fw.wasm) {
+    const selected = fw;
+    saveMessage(`Checking ${selected.name}…`);
+    const got = await shrubEngine(selected, true);
+    await shrubNote(selected);
+    if (fw !== selected) return;
+    if (running?.record?.hash === got.hash) { saveMessage("Firmware is up to date"); return; }
+    if (node) await boot();
+    else saveMessage("Firmware ready: click Start");
+    return;
+  }
   const selected = fw;
   saveMessage(`Checking ${selected.name}…`);
   const got = await fetchPackage(selected);
