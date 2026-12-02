@@ -106,6 +106,7 @@ DeviceView::DeviceView()
 
 DeviceView::~DeviceView()
 {
+    stopShrub();
     stopMirror();
     setLookAndFeel (nullptr);
 }
@@ -263,22 +264,26 @@ void DeviceView::applyProbe (Fm1dProbe probe, bool ok)
         identity.setText ("Identity: " + juce::String (probe.identity), juce::dontSendNotification);
         port.setText ("Port: " + juce::String (probe.port), juce::dontSendNotification);
         mirrorPort = juce::String (probe.port);
-        // Mirror only guests that speak Big Screen (not Bridge — it holds USB-MIDI and blocks flash).
-        if (probe.loader == 0 && probe.bridge == 0)
-            startMirror (probe.port);
-        else
-            stopMirror();
+        // Bridge pushes the emulator's screen. Anything else is asked the editor HELLO first:
+        // a Shrub answers it and we mirror the sound, not the screen. The bridge never does.
         if (probe.bridge)
         {
+            stopShrub();
+            stopMirror();
             appendLog ("Mode: FM-1CeptionBridge (home) — sending the selected engine's screen");
             fm1d_screen_bind (probe.port);
         }
         else if (probe.loader)
+        {
+            stopShrub();
+            stopMirror();
             appendLog ("Mode: update loader — finish or power-cycle before another flash.");
+        }
         else
-            appendLog ("Mode: guest firmware — Restore Bridge when done auditioning.");
-        if (offerRestore)
-            maybePromptRestoreBridge (probe);
+        {
+            appendLog ("Identity " + juce::String (probe.identity) + " — not the Bridge. Asking if Shrub is installed.");
+            startShrub (probe, offerRestore);
+        }
     }
     else
     {
@@ -287,6 +292,78 @@ void DeviceView::applyProbe (Fm1dProbe probe, bool ok)
         stopMirror();
         appendLog (probe.error[0] ? juce::String (probe.error) : juce::String ("Scan failed."));
     }
+}
+
+void DeviceView::stopShrub()
+{
+    shrubUp = false;
+    shrubAnnounced = false;
+    stopTimer();
+    fm1d_shrub_set_engine (nullptr);
+    fm1d_shrub_stop();
+}
+
+void DeviceView::startShrub (const Fm1dProbe& probe, bool offerRestore)
+{
+    stopMirror();
+    shrubProbe = probe;
+    shrubOfferRestore = offerRestore;
+    shrubAnnounced = false;
+    shrubUp = true;
+    if (queryEngine)
+        fm1d_shrub_set_engine (queryEngine());
+    startTimerHz (4);
+    if (! fm1d_shrub_start (probe.port, probe.identity, this, &DeviceView::shrubStatusCb))
+    {
+        shrubUp = false;
+        stopTimer();
+        appendLog ("Could not open the FM-1 for Shrub's editor link.");
+        startMirror (probe.port);
+        if (shrubOfferRestore)
+            maybePromptRestoreBridge (probe);
+    }
+}
+
+void DeviceView::applyShrubStatus (int connected, const juce::String& text)
+{
+    if (! shrubUp)
+        return;
+    if (connected == 0)
+    {
+        shrubUp = false;
+        stopTimer();
+        fm1d_shrub_set_engine (nullptr);
+        appendLog (text);
+        startMirror (shrubProbe.port);
+        if (shrubOfferRestore)
+            maybePromptRestoreBridge (shrubProbe);
+        return;
+    }
+    mirrorCaption.setText (text, juce::dontSendNotification);
+    if (! shrubAnnounced)
+    {
+        shrubAnnounced = true;
+        appendLog (text);
+    }
+}
+
+void DeviceView::timerCallback()
+{
+    if (shrubUp && queryEngine)
+        fm1d_shrub_set_engine (queryEngine());
+}
+
+void DeviceView::shrubStatusCb (void* self, int connected, const char* text)
+{
+    if (self == nullptr)
+        return;
+    const juce::String line (text != nullptr ? text : "");
+    juce::Component::SafePointer<DeviceView> safe (static_cast<DeviceView*> (self));
+    juce::MessageManager::callAsync ([safe, connected, line]
+    {
+        if (safe != nullptr)
+            safe->applyShrubStatus (connected, line);
+    });
 }
 
 void DeviceView::stopMirror()
@@ -439,6 +516,7 @@ void DeviceView::probeClicked (bool offerRestoreBridge)
 {
     if (working || fm1d_busy())
         return;
+    stopShrub();
     stopMirror();
     juce::Thread::sleep (200);
     offerRestoreAfterProbe = offerRestoreBridge;

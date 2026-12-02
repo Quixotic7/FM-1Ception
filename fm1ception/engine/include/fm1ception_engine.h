@@ -166,6 +166,27 @@ Fm1eSample* fm1e_sampler_note (const Fm1eSampler*, uint32_t program, const Fm1eS
 const float* fm1e_sample_data (const Fm1eSample*);
 void fm1e_sample_free (Fm1eSample*);
 
+/* Capture WT (engine/src/wavetable.rs): C2, C3 and C4 are each played on a copy of the machine and
+   read with YIN, and the note whose cycle is the fundamental is held. The left channel is sliced
+   into cycles and resampled to FM1E_WT_CYCLE samples, FM1E_WT_FRAMES of them spread over the note.
+   Blocks (several seconds): call it off the message and audio threads. 0, with out filled; -1 on
+   failure (msg: why). cancel, permille (0..1000) and shown_note are std::atomic (null: none). */
+enum { FM1E_WT_CYCLE = 2048, FM1E_WT_FRAMES = 256 };
+
+typedef struct Fm1eWtInfo
+{
+    uint8_t note;       /* the MIDI note that was captured */
+    int8_t octave;      /* 0: YIN's period was the fundamental; +1 it had locked an octave high
+                           and the period is twice that; -1 an octave low, and half */
+    uint8_t _pad[2];
+    float confidence;
+    double period;      /* samples, at `rate`, of one cycle */
+    double rate;
+} Fm1eWtInfo;
+
+int fm1e_wt_capture (const Fm1e*, uint8_t channel, const void* cancel, const void* permille, const void* shownNote,
+                     float* out, Fm1eWtInfo* info, char* msg, size_t msgCap);
+
 #ifdef __cplusplus
 }
 #endif

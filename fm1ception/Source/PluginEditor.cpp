@@ -182,6 +182,7 @@ FM1CeptionEditor::~FM1CeptionEditor()
     stopTimer();
     libraryWindow.reset();
     autoSampleWindow.reset();
+    captureWtWindow.reset();
     views.clear();
     setConstrainer (nullptr);
     setLookAndFeel (nullptr);
@@ -795,6 +796,7 @@ void FM1CeptionEditor::showEngineMenu (int slot, int lcdRow)
     m.addItem ("Duplicate to All Engines", loaded && proc.getNumEngines() > 1, false,
                [safe, slot] { if (safe) safe->confirmDuplicate (slot); });
     m.addItem ("AutoSample...", loaded, false, [safe, slot] { if (safe) safe->showAutoSample (slot); });
+    m.addItem ("Capture WT...", loaded, false, [safe, slot] { if (safe) safe->showCaptureWt (slot); });
 
     // soft knobs: where this firmware draws KNOB1..4 on its screen, kept per firmware
     const int soft = views[slot]->softKnobRow();
@@ -963,6 +965,13 @@ void FM1CeptionEditor::showDevice (const juce::File& package)
         return list;
     };
     view.querySelected = [this] { return proc.getSelected(); };
+    view.queryEngine = [this]() -> void*
+    {
+        auto h = proc.engine (proc.getSelected());
+        if (h != nullptr && h->firmwareName().containsIgnoreCase ("shrub"))
+            return h->get();
+        return nullptr;
+    };
     if (package != juce::File())
         view.setPackage (package);
     else
@@ -990,6 +999,26 @@ void FM1CeptionEditor::showAutoSample (int slot)
     {
         if (safe)
             juce::MessageManager::callAsync ([safe] { if (safe) safe->autoSampleWindow.reset(); });
+    };
+}
+
+void FM1CeptionEditor::showCaptureWt (int slot)
+{
+    auto h = proc.engine (slot);
+    if (h == nullptr || ! h->hasFirmware())
+        return;
+    int ch = proc.getFirmwareChannel (slot);
+    if (ch == 0 && proc.getMidiMode() == FM1CeptionProcessor::MidiMode::custom)
+        ch = proc.getReceiveChannel (slot);
+    if (proc.getMidiMode() == FM1CeptionProcessor::MidiMode::multiChannel || ch < 1)
+        ch = 1;
+    captureWtWindow.reset();
+    captureWtWindow = std::make_unique<fm1c::WtCaptureWindow> (h, h->firmwareName(), ch, "Capture WT  -  " + engineLabel (slot));
+    juce::Component::SafePointer<FM1CeptionEditor> safe (this);
+    captureWtWindow->onClose = [safe]
+    {
+        if (safe)
+            juce::MessageManager::callAsync ([safe] { if (safe) safe->captureWtWindow.reset(); });
     };
 }
 

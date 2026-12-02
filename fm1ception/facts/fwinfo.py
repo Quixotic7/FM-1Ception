@@ -97,6 +97,7 @@ footer {{ padding: 0 32px 32px; color: var(--dim); font-size: 12px; }}
 <body>
 <header>
 <a class="back" href="/fm1ception/">← FM-1Ception</a>
+<a class="back" href="/fm1ception/fwecosystem/" style="margin-left:14px">The ecosystem</a>
 <h1>Outside code in FM-1 firmwares</h1>
 <p class="caption">{n} firmwares for the M-VAVE FM-1 whose source holds or ports code from outside projects
 (other FM-1 firmwares and platforms left out). From FM-1Ception's firmware facts: each repository read at its commit of {scanned}.</p>

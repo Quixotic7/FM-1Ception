@@ -57,6 +57,14 @@ typedef struct Fm1dPanelEvent
 /** 1 if a panel event from Bridge was waiting (key, button, encoder, or MASTER). */
 int fm1d_panel_poll (Fm1dPanelEvent* out);
 
+/** Shrub's editor link: HELLO, then WATCH 1 (parameter records, not the screen).
+    The engine pointer is whatever fm1d_shrub_set_engine last saw (null is fine).
+    on_status runs on the link thread: connected 0 means it is not Shrub. */
+typedef void (*Fm1dShrubFn) (void* user, int connected, const char* utf8);
+void fm1d_shrub_set_engine (void* engine);
+void fm1d_shrub_stop (void);
+bool fm1d_shrub_start (const char* port, const char* identity, void* user, Fm1dShrubFn on_status);
+
 #ifdef __cplusplus
 }
 #endif

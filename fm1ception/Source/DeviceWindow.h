@@ -10,7 +10,7 @@ namespace fm1c
 //==============================================================================
 // MENU > Attached FM-1: probe USB-MIDI, flash a .fwsc (library or Bridge home package).
 //==============================================================================
-class DeviceView : public juce::Component
+class DeviceView : public juce::Component, private juce::Timer
 {
 public:
     DeviceView();
@@ -30,6 +30,8 @@ public:
     /** Engines that currently have a firmware, and which engine is focused. */
     std::function<std::vector<EngineFirmware>()> queryFirmwares;
     std::function<int()> querySelected;
+    /** The focused engine, when it is running Shrub. Null otherwise. */
+    std::function<void*()> queryEngine;
 
     /** Queue this firmware for the next Flash to Device click (from the library). */
     void setPackage (juce::File f);
@@ -61,6 +63,10 @@ private:
 
     void stopMirror();
     void startMirror (const char* port);
+    void stopShrub();
+    void startShrub (const Fm1dProbe& probe, bool offerRestore);
+    void applyShrubStatus (int connected, const juce::String& text);
+    void timerCallback() override;
     void applyMirrorPixels (const std::vector<uint16_t>& px, uint32_t w, uint32_t h);
 
     static void progressCb (void* self, float p);
@@ -69,6 +75,7 @@ private:
     static void mirrorPixelsCb (void* self, const uint16_t* px, uint32_t w, uint32_t h);
     static void mirrorCaptionCb (void* self, const char* text);
     static void mirrorPresetCb (void* self, const char* text);
+    static void shrubStatusCb (void* self, int connected, const char* text);
 
     juce::LookAndFeel_V4 lnf;
     juce::Label title { {}, "Attached FM-1" };
@@ -93,6 +100,10 @@ private:
     bool offerRestoreAfterProbe = false;
     juce::String mirrorPort;
     juce::Rectangle<int> mirrorRect;
+    bool shrubUp = false;
+    bool shrubAnnounced = false;
+    bool shrubOfferRestore = false;
+    Fm1dProbe shrubProbe {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DeviceView)
 };

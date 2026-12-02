@@ -1,12 +1,14 @@
 //! USB-MIDI flash to a physical FM-1 (FM-1CeptionBridge). Runs installs on a worker thread.
 
 use std::ffi::{c_char, CStr, CString};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::thread;
 
 use fm1_bridge::{
-    self, find_device, install_pkg, load_pkg, mirror_host, screen_out, bigscreen, Timing, BRIDGE_IDENTITY,
+    self, editor_link, find_device, install_pkg, load_pkg, mirror_host, screen_out, bigscreen, Timing, BRIDGE_IDENTITY,
 };
+
+static SHRUB_ENGINE: AtomicPtr<crate::Fm1e> = AtomicPtr::new(std::ptr::null_mut());
 
 static BUSY: AtomicBool = AtomicBool::new(false);
 
@@ -43,6 +45,7 @@ pub extern "C" fn fm1d_engine_build_id() -> *const c_char {
 
 #[no_mangle]
 pub extern "C" fn fm1d_probe(out: *mut Fm1dProbe) -> bool {
+    editor_link::stop();
     mirror_host::mirror_stop();
     screen_out::suspend();
     std::thread::sleep(std::time::Duration::from_millis(120));
@@ -153,6 +156,7 @@ pub extern "C" fn fm1d_install(
     if pkg_path.is_null() || BUSY.swap(true, Ordering::AcqRel) {
         return false;
     }
+    editor_link::stop();
     mirror_host::mirror_stop();
     screen_out::suspend();
     // The engine threads run the guest flat-out on the performance cores. Hold them so the
@@ -262,4 +266,57 @@ pub extern "C" fn fm1d_panel_poll(out: *mut Fm1dPanelEvent) -> i32 {
         }
     }
     1
+}
+
+pub type Fm1dShrubFn = extern "C" fn(*mut std::ffi::c_void, i32, *const c_char);
+
+/// The engine whose Shrub should be mirrored onto the unit. Null until one is running.
+#[no_mangle]
+pub extern "C" fn fm1d_shrub_set_engine(engine: *mut std::ffi::c_void) {
+    SHRUB_ENGINE.store(engine as *mut crate::Fm1e, Ordering::Release);
+}
+
+#[no_mangle]
+pub extern "C" fn fm1d_shrub_stop() {
+    editor_link::stop();
+}
+
+/// Editor link (HELLO, then WATCH 1). The screen is not part of it. `on_status` runs on the link thread.
+#[no_mangle]
+pub extern "C" fn fm1d_shrub_start(
+    port: *const c_char,
+    identity: *const c_char,
+    user: *mut std::ffi::c_void,
+    on_status: Fm1dShrubFn,
+) -> bool {
+    if port.is_null() {
+        return false;
+    }
+    let Ok(port) = (unsafe { CStr::from_ptr(port) }).to_str() else {
+        return false;
+    };
+    let identity = if identity.is_null() {
+        ""
+    } else {
+        unsafe { CStr::from_ptr(identity) }.to_str().unwrap_or("")
+    };
+    let port = port.to_string();
+    let identity = identity.to_string();
+    let user_addr = user as usize;
+    mirror_host::mirror_stop();
+    editor_link::start(
+        &port,
+        &identity,
+        editor_link::EngineEnd {
+            token: Box::new(|| SHRUB_ENGINE.load(Ordering::Acquire) as usize),
+            send: Box::new(|msg| crate::editor_send(SHRUB_ENGINE.load(Ordering::Acquire), msg)),
+            take: Box::new(|| crate::editor_take(SHRUB_ENGINE.load(Ordering::Acquire))),
+            clear: Box::new(|| crate::editor_clear(SHRUB_ENGINE.load(Ordering::Acquire))),
+        },
+        Box::new(move |ok, text| {
+            if let Ok(c) = CString::new(text) {
+                on_status(user_addr as *mut std::ffi::c_void, if ok { 1 } else { 0 }, c.as_ptr());
+            }
+        }),
+    )
 }

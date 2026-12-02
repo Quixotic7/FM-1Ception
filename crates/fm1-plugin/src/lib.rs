@@ -316,6 +316,7 @@ impl Fm1 {
                 late: 0,
             }),
             quit: Default::default(),
+            editor_out: Mutex::default(),
         });
         let (tx, rx) = mpsc::channel();
         let (midi_tx, midi_rx) = rtrb::RingBuffer::new(4096);

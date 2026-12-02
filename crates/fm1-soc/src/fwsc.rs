@@ -236,11 +236,13 @@ fn raw_flash_n(file: &[u8], blocks: usize) -> Result<Vec<u8>, String> {
 /// - Melodee's (keremimo/melodee firmware/loader/ldr_core.c `ldr_res`): magic `MRS1`, always at
 ///   its fixed `0xCB000`, up to `0xE0000`;
 /// - fm1-base's, after it (felucca-bsp loader/ldr_core.c `ldr_res`): magic `RES1`, where the
-///   entry's word at +0x14 says, whole sectors of the data area `0x97000`..`0xE0000`.
+///   entry's word at +0x14 says, whole sectors of the data area `0x97000`..`0xE0000`;
+/// - SHRUB's, as fm1-base's but in the USR area, `0xEA000`..`0xFC000` (its wavetables: without them
+///   it starts with WAVETABLES / INSTALL AGAIN and plays its first table for those).
 pub const RES_TYPE: u16 = 101;
 const RES_AT: usize = 0x14;
 const RES_LO: usize = 0x97000;
-const RES_HI: usize = 0xE0000;
+const RES_HI: usize = 0xFC000;
 const RES_MELODEE: usize = 0xCB000;
 const MAGIC_MELODEE: u32 = 0x3153_524d; // "MRS1"
 const MAGIC_BASE: u32 = 0x3153_4552; // "RES1"
@@ -703,7 +705,10 @@ mod tests {
         assert_eq!(ok(styles[..0x1800].to_vec(), 0xab000), None, "not whole sectors");
         assert_eq!(ok(styles.clone(), 0xab800), None, "not on a sector");
         assert_eq!(ok(styles.clone(), 0x4000), None, "the app area");
-        assert_eq!(ok(styles.clone(), 0xdf000), None, "past the data area");
+        assert_eq!(ok(styles.clone(), 0xfb000), None, "past the data and USR areas");
+        assert_eq!(ok(styles.clone(), 0xea000).map(|r| r.0), Some(0xea000), "the USR area: SHRUB's");
+        assert_eq!(ok(region(b"RES1", &[1; 100], 18), 0xea000).map(|r| r.0), Some(0xea000), "SHRUB's wavetables fill the USR area");
+        assert_eq!(ok(region(b"RES1", &[1; 100], 19), 0xea000), None, "a region past the USR area");
         assert_eq!(resources_n(&package(&[(0, 0, flash)]), 20), None, "no entry, no region");
     }
 

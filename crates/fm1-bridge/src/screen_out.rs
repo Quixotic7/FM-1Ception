@@ -50,6 +50,14 @@ fn push_panel(ev: PanelEvent) {
 }
 
 fn note_sysex(msg: &[u8]) {
+    if msg.len() == 7
+        && msg[0] == 0xf0
+        && msg[6] == 0xf7
+        && msg[1..6] == [0x7d, b'C', b'B', 1, 0x12]
+    {
+        release();
+        return;
+    }
     if msg.len() != 9 || msg[0] != 0xf0 || msg[8] != 0xf7 || msg[1] != 0x7d || msg[2] != b'P' || msg[3] != b'N' {
         return;
     }
@@ -333,10 +341,8 @@ pub fn maintain() {
     }
     thread::spawn(|| {
         let t = Timing::default();
-        if let Ok(Some((port, _, kind))) = upgrade::find_device(&t, |k| k.bridge) {
-            if kind.bridge {
-                bind(&port);
-            }
+        if let Ok(Some(port)) = upgrade::find_remote(&t) {
+            bind(&port);
         }
         PROBING.store(false, Ordering::Release);
     });

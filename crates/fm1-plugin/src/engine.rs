@@ -81,6 +81,8 @@ pub enum Cmd {
     Block(usize),
     /// Start a WAV of the output, or finish the one being written.
     Record,
+    /// A USB-MIDI message for the firmware, on the virtual cable (Shrub's editor protocol).
+    EditorMidi(Vec<u8>),
 }
 
 /// What the editor shows: the screen, the LEDs and how the machine is doing.
@@ -106,6 +108,8 @@ type Sectors = Vec<(u32, Vec<u8>)>;
 pub struct Shared {
     pub view: Mutex<View>,
     pub quit: AtomicBool,
+    /// USB-MIDI the firmware sent the virtual host (Shrub's editor replies and notifications).
+    pub editor_out: Mutex<VecDeque<Vec<u8>>>,
 }
 
 pub(crate) struct Machine {
@@ -242,6 +246,21 @@ fn snapshots(pending: &mut Vec<Snapshot>, machine: Option<&Machine>, params: &cr
     });
 }
 
+fn drain_editor_usb(shared: &Shared, m: &mut Machine) {
+    let taken = m.soc.usb.midi_take();
+    if taken.is_empty() {
+        return;
+    }
+    if let Ok(mut q) = shared.editor_out.lock() {
+        for msg in taken {
+            if q.len() == 64 {
+                q.pop_front();
+            }
+            q.push_back(msg);
+        }
+    }
+}
+
 /// The thread: commands in, MIDI in (stamped), frames out.
 pub fn run(
     shared: Arc<Shared>,
@@ -268,7 +287,15 @@ pub fn run(
     let mut pending = Vec::new();
     let (mut speed_t, mut speed_ms, mut busy, mut starved0) = (Instant::now(), 0u64, Duration::ZERO, 0u64);
     let mut rec: Option<crate::wav::Wav> = None;
+    // Shrub's editor protocol rides a virtual USB host. Plugged only after an EditorMidi, cleared
+    // on boot (the new machine has no cable until the next message).
+    let mut editor_plugged = false;
     while !shared.quit.load(Ordering::Relaxed) {
+        if editor_plugged {
+            if let Some(mm) = m.as_mut() {
+                drain_editor_usb(&shared, mm);
+            }
+        }
         while let Ok(c) = cmds.try_recv() {
             let (c, prepared, loaded) = match c {
                 Cmd::Load { firmware, sectors, reply } => {
@@ -303,6 +330,10 @@ pub fn run(
                     v.board = m.as_ref().map_or(Board::Fm1, |m| m.soc.board);
                     saved = sectors;
                     due.clear();
+                    editor_plugged = false;
+                    if let Ok(mut q) = shared.editor_out.lock() {
+                        q.clear();
+                    }
                     if let Some((firmware, reply)) = loaded {
                         *params.firmware.lock().unwrap() = firmware;
                         *params.flash.lock().unwrap() = project_sectors(&saved);
@@ -342,6 +373,17 @@ pub fn run(
                 }
                 Cmd::Block(b) => block = b,
                 Cmd::Record => record(&mut rec, &params),
+                Cmd::EditorMidi(msg) => {
+                    if let Some(mm) = m.as_mut() {
+                        if !editor_plugged {
+                            mm.soc.usb_plug();
+                            editor_plugged = true;
+                        }
+                        if !msg.is_empty() {
+                            mm.soc.usb.midi_send(&msg);
+                        }
+                    }
+                }
             }
         }
         if HOLD.load(Ordering::Acquire) {

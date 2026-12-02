@@ -6,6 +6,7 @@
 #include "OutputMeter.h"
 #include "LibraryWindow.h"
 #include "AutoSampleWindow.h"
+#include "WtCapture.h"
 #include "DeviceWindow.h"
 
 //==============================================================================
@@ -120,12 +121,15 @@ private:
     void showDevice (const juce::File& package = {});
     /** The engine's AutoSample window (one at a time: another engine's replaces it). */
     void showAutoSample (int slot);
+    /** Capture WT: 256 frames from this engine's left channel. */
+    void showCaptureWt (int slot);
 
     FM1CeptionProcessor& proc;
     juce::SharedResourcePointer<fm1c::SharedFirmwareLibrary> library;
     std::unique_ptr<fm1c::LibraryWindow> libraryWindow;
     std::unique_ptr<fm1c::DeviceWindow> deviceWindow;
     std::unique_ptr<fm1c::AutoSampleWindow> autoSampleWindow;
+    std::unique_ptr<fm1c::WtCaptureWindow> captureWtWindow;
     juce::LookAndFeel_V4 lnf;
     juce::TextButton menuButton { "MENU" };
     fm1c::OutputMeter meter;

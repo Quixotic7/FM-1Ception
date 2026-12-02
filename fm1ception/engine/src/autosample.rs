@@ -16,7 +16,7 @@ use fm1_soc::Action;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 
-type Sectors = Vec<(u32, Vec<u8>)>;
+pub(crate) type Sectors = Vec<(u32, Vec<u8>)>;
 
 /// A machine to start from: the flash it was saved with, and the save-state.
 #[derive(Clone)]
@@ -618,7 +618,7 @@ pub fn find_loop(x: &[f32], from: usize, to: usize, onset: usize, p0: f64, rate:
 
 impl crate::Fm1e {
     /// The machine now: its package, the flash and save-state taken together, its frame time.
-    fn moment(&self) -> Result<(Arc<Vec<u8>>, Sectors, Vec<u8>, Option<u64>), String> {
+    pub(crate) fn moment(&self) -> Result<(Arc<Vec<u8>>, Sectors, Vec<u8>, Option<u64>), String> {
         let pkg = self.params.firmware.lock().unwrap().pkg.clone();
         if pkg.is_empty() {
             return Err("load a firmware first".into());

@@ -11,7 +11,7 @@ use fm1_soc::fwsc::UpgradePkg;
 use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
 
 use crate::protocol::{
-    self, CMD_QUERY, CMD_READ, STEP1_DONE, STEP2_DONE, SUCCESS, SYSEX_UPGRADE, decode_mupgrade,
+    self, CMD_QUERY, CMD_READ, CeptionOp, STEP1_DONE, STEP2_DONE, SUCCESS, SYSEX_UPGRADE, decode_mupgrade,
     identity_from_query, mupgrade_frame,
 };
 use crate::BRIDGE_IDENTITY;
@@ -206,6 +206,52 @@ fn handshake(pair: &mut MidiPair, t: &Timing) -> Option<String> {
 pub fn find_device(t: &Timing, want: impl Fn(&DeviceKind) -> bool) -> Result<Option<(String, String, DeviceKind)>, InstallError> {
     let _g = MidiSessionGuard::take()?;
     find_device_inner(t, want)
+}
+
+/// Find an FM-1 running Bridge (`FM-1_902`) or another firmware (such as SHRUB in `USB MODE = REMOTE`)
+/// that answers Ception HELLO (`F0 7D 'C' 'B' 01 01 F7`).
+pub fn find_remote(t: &Timing) -> Result<Option<String>, InstallError> {
+    let _g = MidiSessionGuard::take()?;
+    for (out, inp) in find_port_pairs(true)? {
+        let mut pair = match open_pair(&out, &inp) {
+            Ok(p) => p,
+            Err(_) => continue,
+        };
+        let wait = if protocol::port_looks_like_fm1(&out) {
+            t.handshake
+        } else {
+            Duration::from_millis(400)
+        };
+        let Some(id) = query_identity(&mut pair, wait) else {
+            continue;
+        };
+        let k = kind_of(&id);
+        if k.bridge {
+            return Ok(Some(out));
+        }
+        if k.loader {
+            continue;
+        }
+        drain_rx(&pair.rx);
+        let hello = [0xf0u8, 0x7d, b'C', b'B', 1, CeptionOp::Hello as u8, 0xf7];
+        if pair.out.send(&hello).is_err() {
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_millis(250);
+        while Instant::now() < deadline {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            if let Some(m) = recv_sysex(&pair.rx, rem.min(Duration::from_millis(50))) {
+                if m.len() >= 8
+                    && m[0] == 0xf0
+                    && m[m.len() - 1] == 0xf7
+                    && m[1..6] == [0x7d, b'C', b'B', 1, CeptionOp::Hello as u8]
+                {
+                    return Ok(Some(out));
+                }
+            }
+        }
+    }
+    Ok(None)
 }
 
 fn find_device_inner(t: &Timing, want: impl Fn(&DeviceKind) -> bool) -> Result<Option<(String, String, DeviceKind)>, InstallError> {

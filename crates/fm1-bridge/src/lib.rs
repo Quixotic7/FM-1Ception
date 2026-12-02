@@ -4,6 +4,7 @@
 //! used by `fm1-device` and (later) the FM-1Ception plugin Device panel.
 
 pub mod bigscreen;
+pub mod editor_link;
 pub mod mirror_host;
 pub mod protocol;
 pub mod screen_out;

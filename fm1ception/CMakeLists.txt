@@ -203,6 +203,8 @@ set(FM1C_SOURCES
     Source/AutoSampler.cpp
     Source/AutoSampleWindow.h
     Source/AutoSampleWindow.cpp
+    Source/WtCapture.h
+    Source/WtCapture.cpp
     Source/DeviceWindow.h
     Source/DeviceWindow.cpp
     Source/Theme.h
@@ -343,6 +345,7 @@ if(FM1C_BUILD_TESTS)
         Source/OutputMeter.cpp
         Source/AutoSampler.cpp
         Source/AutoSampleWindow.cpp
+        Source/WtCapture.cpp
     )
     target_include_directories(FM1CeptionTests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/Source)
     target_compile_definitions(FM1CeptionTests PUBLIC

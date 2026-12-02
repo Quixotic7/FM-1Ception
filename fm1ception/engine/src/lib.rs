@@ -23,6 +23,7 @@ mod savefile;
 mod wav;
 mod autosample;
 mod device;
+mod wavetable;
 
 use engine::{Cmd, Midi, Shared, View};
 
@@ -260,6 +261,7 @@ fn spawn() -> Fm1e {
             late: 0,
         }),
         quit: Default::default(),
+        editor_out: Mutex::default(),
     });
     let jit = jit_available();
     let params = Arc::new(Fm1Params::default());
@@ -727,6 +729,31 @@ pub unsafe extern "C" fn fm1e_key(e: *const Fm1e, id: u8, down: bool) {
 #[no_mangle]
 pub unsafe extern "C" fn fm1e_enc(e: *const Fm1e, enc: u8, clicks: i32) {
     let _ = (&*e).cmds.send(Cmd::Enc { enc, clicks });
+}
+
+/// USB-MIDI into the running firmware (Shrub's editor protocol on the virtual cable).
+pub(crate) fn editor_send(e: *const Fm1e, msg: &[u8]) {
+    if e.is_null() || msg.is_empty() {
+        return;
+    }
+    let _ = unsafe { &*e }.cmds.send(Cmd::EditorMidi(msg.to_vec()));
+}
+
+/// The next USB-MIDI message the firmware sent back, if one is waiting.
+pub(crate) fn editor_take(e: *const Fm1e) -> Option<Vec<u8>> {
+    if e.is_null() {
+        return None;
+    }
+    unsafe { &*e }.shared.editor_out.lock().ok()?.pop_front()
+}
+
+pub(crate) fn editor_clear(e: *const Fm1e) {
+    if e.is_null() {
+        return;
+    }
+    if let Ok(mut q) = unsafe { &*e }.shared.editor_out.lock() {
+        q.clear();
+    }
 }
 
 /// The screen (240 x 240 RGB565), the LEDs (41, the lit fraction) and the status.
