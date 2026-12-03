@@ -143,6 +143,7 @@ private:
     Constrainer constrainer;
     int seenLayout = -1, seenEngines = -1, seenViewLayout = -1, seenViewOptions = -1, seenSelected = -1;
     juce::uint32 screenMaintainTick = 0;
+    int guestModeSeen = -1;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FM1CeptionEditor)
 };

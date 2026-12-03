@@ -1,7 +1,7 @@
 //! Push the host emulator's LCD to Bridge (`F0 7D 'F' 'S'` row spans).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,9 +11,20 @@ use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnec
 use crate::bigscreen::{FrameBuffer, HEIGHT, WIDTH};
 use crate::upgrade::{self, Timing};
 
+/// Selected emulator firmware state for panel arbitration.
+pub const GUEST_NONE: u8 = 0;
+pub const GUEST_OTHER: u8 = 1;
+pub const GUEST_SHRUB: u8 = 2;
+
 struct Shared {
     port: String,
+    /// The bound port is FM-1CeptionBridge (`FM-1_902`), not a SHRUB unit borrowed as a panel.
+    is_bridge: bool,
     paused: bool,
+    /// Host is done with a non-bridge panel: send ABORT, then drop the port.
+    abort: bool,
+    /// Bumped by the pump thread whenever an ABORT completes and `conn` is closed.
+    abort_seq: u64,
     frame: Vec<u16>,
     generation: u64,
     /// Bit i set: sim matrix LED i is lit (0 OCT− … 13 REC, 14..40 keys).
@@ -28,6 +39,12 @@ struct Hub {
 static HUB: OnceLock<Arc<Hub>> = OnceLock::new();
 static STARTED: AtomicBool = AtomicBool::new(false);
 static PROBING: AtomicBool = AtomicBool::new(false);
+/// `GUEST_NONE` (no firmware), `GUEST_OTHER` (non-SHRUB firmware), or `GUEST_SHRUB` (SHRUB firmware).
+/// A Bridge (`FM-1_902`) receives any loaded firmware. A SHRUB unit is only borrowed for `GUEST_OTHER`.
+static GUEST_MODE: AtomicU8 = AtomicU8::new(GUEST_NONE);
+/// Set when a SHRUB unit explicitly exits Remote mode (HOME+GLO -> ABORT), so `maintain()` does not
+/// immediately hijack it back 2 seconds later. Cleared on explicit `bind_kind` or guest mode change.
+static USER_DETACHED: AtomicBool = AtomicBool::new(false);
 static PANEL: OnceLock<Mutex<VecDeque<PanelEvent>>> = OnceLock::new();
 
 #[derive(Clone, Copy, Debug)]
@@ -55,6 +72,7 @@ fn note_sysex(msg: &[u8]) {
         && msg[6] == 0xf7
         && msg[1..6] == [0x7d, b'C', b'B', 1, 0x12]
     {
+        USER_DETACHED.store(true, Ordering::Release);
         release();
         return;
     }
@@ -82,7 +100,10 @@ fn hub() -> Arc<Hub> {
         Arc::new(Hub {
             shared: Mutex::new(Shared {
                 port: String::new(),
+                is_bridge: false,
                 paused: false,
+                abort: false,
+                abort_seq: 0,
                 frame: vec![0; WIDTH * HEIGHT],
                 generation: 0,
                 leds: 0,
@@ -142,14 +163,37 @@ fn pump(hub: Arc<Hub>) {
     let mut cursor = 0usize;
     let mut free_at = Instant::now();
     loop {
-        let (port, paused, frame, gen, leds) = {
+        let (port, is_bridge, paused, abort, frame, gen, leds) = {
             let mut g = hub.shared.lock().unwrap();
-            if g.generation == sent_gen && g.leds == sent_leds {
+            if g.generation == sent_gen && g.leds == sent_leds && !g.abort {
                 let (guard, _) = hub.cv.wait_timeout(g, Duration::from_millis(200)).unwrap();
                 g = guard;
             }
-            (g.port.clone(), g.paused, g.frame.clone(), g.generation, g.leds)
+            (g.port.clone(), g.is_bridge, g.paused, g.abort, g.frame.clone(), g.generation, g.leds)
         };
+        if abort {
+            if !port.is_empty() && conn.as_ref().map(|l| l.port != port).unwrap_or(true) {
+                conn = open_link(&port);
+            }
+            if let Some(link) = conn.as_mut() {
+                let bye = [0xf0u8, 0x7d, b'C', b'B', 1, 0x12, 0xf7];
+                let _ = link.out.send(&bye);
+            }
+            conn = None;
+            let mut g = hub.shared.lock().unwrap();
+            // Only clear if another thread has not rebound to a different port while we were unlocked.
+            if g.abort && g.port == port {
+                g.abort = false;
+                g.port.clear();
+                g.is_bridge = false;
+                g.generation = g.generation.wrapping_add(1);
+                sent_gen = g.generation;
+            }
+            g.abort_seq = g.abort_seq.wrapping_add(1);
+            drop(g);
+            hub.cv.notify_all();
+            continue;
+        }
         if paused || port.is_empty() {
             conn = None;
             sent_gen = gen;
@@ -167,7 +211,16 @@ fn pump(hub: Arc<Hub>) {
             sent.fill(0xffff);
             sent_leds = !leds;
             cursor = 0;
-            free_at = Instant::now();
+            if !is_bridge {
+                if let Some(link) = conn.as_mut() {
+                    let hello = [0xf0u8, 0x7d, b'C', b'B', 1, 1, 0xf7];
+                    let _ = link.out.send(&hello);
+                }
+                // Let SHRUB enter Remote mode and finish its "WAITING FOR HOST" splash before row 0 lands.
+                free_at = Instant::now() + Duration::from_millis(80);
+            } else {
+                free_at = Instant::now();
+            }
         }
         let Some(link) = conn.as_mut() else { continue };
         if leds != sent_leds {
@@ -261,16 +314,78 @@ pub fn bound() -> bool {
 }
 
 pub fn bind(port: &str) {
+    bind_kind(port, true);
+}
+
+pub fn bind_kind(port: &str, is_bridge: bool) {
     ensure_thread();
+    USER_DETACHED.store(false, Ordering::Release);
     let h = hub();
     let mut g = h.shared.lock().unwrap();
-    if g.port != port {
+    if g.port != port || g.is_bridge != is_bridge {
         g.port = port.to_string();
+        g.is_bridge = is_bridge;
         g.generation = g.generation.wrapping_add(1);
     }
     g.paused = false;
+    g.abort = false;
     drop(g);
-    h.cv.notify_one();
+    h.cv.notify_all();
+}
+
+/// Tell `port` to leave the panel (Ception ABORT) and wait until the port is closed so another link
+/// (such as Shrub's editor link) can open it cleanly without racing.
+pub fn abort_unit(port: &str) {
+    if port.is_empty() {
+        return;
+    }
+    ensure_thread();
+    let h = hub();
+    let mut g = h.shared.lock().unwrap();
+    let prev_seq = g.abort_seq;
+    g.port = port.to_string();
+    g.is_bridge = false;
+    g.paused = false;
+    g.abort = true;
+    g.generation = g.generation.wrapping_add(1);
+    h.cv.notify_all();
+    let deadline = Instant::now() + Duration::from_millis(400);
+    while g.abort_seq == prev_seq {
+        let rem = deadline.saturating_duration_since(Instant::now());
+        if rem.is_zero() {
+            break;
+        }
+        let (guard, _) = h.cv.wait_timeout(g, rem).unwrap();
+        g = guard;
+    }
+    drop(g);
+    // Give the unit a brief moment to process ABORT and leave Remote mode before editor HELLO.
+    thread::sleep(Duration::from_millis(60));
+}
+
+/// Selected emulator firmware state (`GUEST_NONE`, `GUEST_OTHER`, or `GUEST_SHRUB`).
+/// A Bridge (`FM-1_902`) keeps receiving any loaded firmware. A SHRUB unit is only borrowed for
+/// `GUEST_OTHER` and is released (ABORT) otherwise.
+pub fn set_guest_mode(mode: u8) {
+    let prev = GUEST_MODE.swap(mode, Ordering::AcqRel);
+    if prev != mode {
+        USER_DETACHED.store(false, Ordering::Release);
+    }
+    if mode == GUEST_OTHER {
+        return;
+    }
+    let h = hub();
+    let mut g = h.shared.lock().unwrap();
+    if !g.port.is_empty() && !g.is_bridge && !g.abort {
+        g.abort = true;
+        g.generation = g.generation.wrapping_add(1);
+        drop(g);
+        h.cv.notify_all();
+    }
+}
+
+pub fn set_guest_shrub(on: bool) {
+    set_guest_mode(if on { GUEST_SHRUB } else { GUEST_OTHER });
 }
 
 /// Drop the MIDI port for an install. Call `release` when the install finishes.
@@ -289,6 +404,8 @@ pub fn release() {
     let mut g = h.shared.lock().unwrap();
     g.paused = false;
     g.port.clear();
+    g.is_bridge = false;
+    g.abort = false;
     g.generation = g.generation.wrapping_add(1);
     drop(g);
     h.cv.notify_one();
@@ -301,7 +418,12 @@ pub fn push_frame(px: &[u16]) {
     ensure_thread();
     let h = hub();
     let mut g = h.shared.lock().unwrap();
-    if g.paused || g.port.is_empty() || g.frame == px {
+    if g.paused
+        || g.port.is_empty()
+        || g.abort
+        || (!g.is_bridge && GUEST_MODE.load(Ordering::Acquire) != GUEST_OTHER)
+        || g.frame == px
+    {
         return;
     }
     g.frame.copy_from_slice(px);
@@ -321,7 +443,12 @@ pub fn push_leds(fractions: &[f32]) {
     }
     let h = hub();
     let mut g = h.shared.lock().unwrap();
-    if g.paused || g.port.is_empty() || g.leds == bits {
+    if g.paused
+        || g.port.is_empty()
+        || g.abort
+        || (!g.is_bridge && GUEST_MODE.load(Ordering::Acquire) != GUEST_OTHER)
+        || g.leds == bits
+    {
         return;
     }
     g.leds = bits;
@@ -329,20 +456,28 @@ pub fn push_leds(fractions: &[f32]) {
     h.cv.notify_one();
 }
 
-/// If nothing is bound, look once for Bridge and bind it. Safe to call often.
+/// If nothing is bound, look once for a panel and bind it. A Bridge (`FM-1_902`) is always bound.
+/// A non-bridge unit (SHRUB) is only probed via Ception HELLO when a non-SHRUB firmware is active
+/// and the user has not explicitly exited Remote mode with HOME+GLO.
 pub fn maintain() {
     if bound() || PROBING.swap(true, Ordering::AcqRel) {
         return;
     }
+    let allow_hello = GUEST_MODE.load(Ordering::Acquire) == GUEST_OTHER && !USER_DETACHED.load(Ordering::Acquire);
     let h = hub();
     if h.shared.lock().unwrap().paused {
         PROBING.store(false, Ordering::Release);
         return;
     }
-    thread::spawn(|| {
+    thread::spawn(move || {
         let t = Timing::default();
-        if let Ok(Some(port)) = upgrade::find_remote(&t) {
-            bind(&port);
+        if let Ok(Some((port, is_bridge))) = upgrade::find_remote(&t, allow_hello) {
+            if !is_bridge && (GUEST_MODE.load(Ordering::Acquire) != GUEST_OTHER || USER_DETACHED.load(Ordering::Acquire)) {
+                // Mode changed while `find_remote` was in flight after sending HELLO: release the unit.
+                abort_unit(&port);
+            } else {
+                bind_kind(&port, is_bridge);
+            }
         }
         PROBING.store(false, Ordering::Release);
     });

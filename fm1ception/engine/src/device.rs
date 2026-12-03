@@ -207,14 +207,42 @@ pub extern "C" fn fm1d_install(
 }
 
 #[no_mangle]
-pub extern "C" fn fm1d_screen_bind(port: *const c_char) {
+pub extern "C" fn fm1d_screen_bind(port: *const c_char, is_bridge: i32) {
     if port.is_null() {
         return;
     }
     if let Ok(port) = unsafe { CStr::from_ptr(port) }.to_str() {
         if !port.is_empty() {
-            screen_out::bind(port);
+            screen_out::bind_kind(port, is_bridge != 0);
         }
+    }
+}
+
+/// `Fm1dGuestMode`: 0 = none, 1 = other firmware, 2 = SHRUB.
+#[no_mangle]
+pub extern "C" fn fm1d_screen_guest_mode(mode: i32) {
+    let m = match mode {
+        1 => screen_out::GUEST_OTHER,
+        2 => screen_out::GUEST_SHRUB,
+        _ => screen_out::GUEST_NONE,
+    };
+    screen_out::set_guest_mode(m);
+}
+
+/// 1 when the engine on screen is SHRUB. The Bridge still gets that picture. A SHRUB unit is let go.
+#[no_mangle]
+pub extern "C" fn fm1d_screen_guest_shrub(on: i32) {
+    screen_out::set_guest_shrub(on != 0);
+}
+
+/// Ception ABORT to `port`, then drop it. A SHRUB unit left in remote mode draws itself again.
+#[no_mangle]
+pub extern "C" fn fm1d_screen_abort(port: *const c_char) {
+    if port.is_null() {
+        return;
+    }
+    if let Ok(port) = unsafe { CStr::from_ptr(port) }.to_str() {
+        screen_out::abort_unit(port);
     }
 }
 

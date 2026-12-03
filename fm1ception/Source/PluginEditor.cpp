@@ -446,6 +446,19 @@ void FM1CeptionEditor::timerCallback()
         v->refresh();
     }
     meter.push (proc.takePeaks());
+    {
+        auto h = proc.engine (proc.getSelected());
+        int mode = FM1D_GUEST_NONE;
+        if (h != nullptr && h->hasFirmware())
+            mode = h->firmwareName().containsIgnoreCase ("shrub") ? FM1D_GUEST_SHRUB : FM1D_GUEST_OTHER;
+        if (mode != guestModeSeen)
+        {
+            guestModeSeen = mode;
+            fm1d_screen_guest_mode (mode);
+            if (mode != FM1D_GUEST_SHRUB)
+                fm1d_shrub_stop();
+        }
+    }
     if ((juce::Time::getMillisecondCounter() & ~2047u) != screenMaintainTick)
     {
         screenMaintainTick = juce::Time::getMillisecondCounter() & ~2047u;
@@ -989,9 +1002,16 @@ void FM1CeptionEditor::showDevice (const juce::File& package)
     view.queryEngine = [this]() -> void*
     {
         auto h = proc.engine (proc.getSelected());
-        if (h != nullptr && h->firmwareName().containsIgnoreCase ("shrub"))
+        if (h != nullptr && h->hasFirmware() && h->firmwareName().containsIgnoreCase ("shrub"))
             return h->get();
         return nullptr;
+    };
+    view.queryGuestMode = [this]() -> int
+    {
+        auto h = proc.engine (proc.getSelected());
+        if (h == nullptr || ! h->hasFirmware())
+            return FM1D_GUEST_NONE;
+        return h->firmwareName().containsIgnoreCase ("shrub") ? FM1D_GUEST_SHRUB : FM1D_GUEST_OTHER;
     };
     if (package != juce::File())
         view.setPackage (package);
