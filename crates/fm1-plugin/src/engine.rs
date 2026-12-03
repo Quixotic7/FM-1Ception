@@ -74,6 +74,10 @@ pub enum Cmd {
     Restore { pkg: Arc<Vec<u8>>, sectors: Vec<(u32, Vec<u8>)>, state: Arc<Vec<u8>>, reply: mpsc::Sender<Result<(), String>> },
     Key { id: u8, down: bool },
     Enc { enc: u8, clicks: i32 },
+    /// FM-1: the velocity (1..127) the next key presses land with
+    KeyVel(u8),
+    /// FM-1: a held key pressed to the force of velocity `vel` (aftertouch, 1..127)
+    Pressure { id: u8, vel: u8 },
     /// SMK-37: an analog input (fm1_soc::smk's ANALOG_*), the next keys' velocity (µs)
     Analog { idx: u8, value: u16 },
     Vel(u32),
@@ -365,6 +369,8 @@ pub fn run(
                 Cmd::Load { .. } | Cmd::Restore { .. } => unreachable!(), // normalized above
                 Cmd::Key { id, down } => apply(&mut m, Action::Key { id, down }),
                 Cmd::Enc { enc, clicks } => apply(&mut m, Action::Enc { enc, clicks }),
+                Cmd::KeyVel(vel) => apply(&mut m, Action::KeyVel { vel }),
+                Cmd::Pressure { id, vel } => apply(&mut m, Action::Pressure { id, vel }),
                 Cmd::Analog { idx, value } => apply(&mut m, Action::Adc { ch: idx, value: value.min(1023) }),
                 Cmd::Vel(us) => {
                     if let Some(m) = m.as_mut() {

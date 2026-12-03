@@ -657,6 +657,26 @@ juce::PopupMenu FM1CeptionEditor::audioRateMenu (int slot)
     return m;
 }
 
+juce::PopupMenu FM1CeptionEditor::remoteMenu()
+{
+    auto& link = proc.remoteLink();
+    auto* host = static_cast<fm1c::RemoteFM1Link::Host*> (&proc);
+    const bool on = link.isEnabled();
+    const bool mine = link.isOwner (host);
+
+    juce::PopupMenu m;
+    m.addItem ("Use an FM-1 running RemoteFM1 as the selected engine's panel", true, on,
+               [l = &link, on] { l->setEnabled (! on); });
+    m.addItem (link.describe (host), false, false, nullptr);
+    if (on && ! mine && link.numHosts() > 1)
+        m.addItem ("Follow this FM-1Ception's engines instead", [l = &link, host] { l->makeOwner (host); });
+    m.addSeparator();
+    m.addItem ("Its screen and LEDs show the engine; its keys, knobs and MASTER play it", false, false, nullptr);
+    m.addItem ("USB, or Bluetooth MIDI once the FM-1 is connected to this computer", false, false, nullptr);
+    m.addItem ("Get RemoteFM1 for an FM-1...", [] { juce::URL ("https://remotefm1.com/installer/").launchInDefaultBrowser(); });
+    return m;
+}
+
 void FM1CeptionEditor::showMainMenu()
 {
     const int n = proc.getNumEngines();
@@ -685,6 +705,7 @@ void FM1CeptionEditor::showMainMenu()
 
     m.addItem ("Firmware Library...", [safe] { if (safe) safe->showLibrary(); });
     m.addItem ("Attached FM-1...", [safe] { if (safe) safe->showDevice(); });
+    m.addSubMenu ("RemoteFM1 Panel", remoteMenu());
     perEngine ("Load Firmware", false, [] (FM1CeptionEditor& e, int i) { e.chooseFile (i, false); });
     if (n == 1)
     {

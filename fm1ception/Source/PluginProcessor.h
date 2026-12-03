@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <bitset>
 #include "EngineHandle.h"
+#include "RemoteFM1Link.h"
 
 //==============================================================================
 // FM-1Ception: up to eight emulated FM-1s, summed.
@@ -23,7 +24,9 @@
 // The engines sum into the main output, or in multi-out each plays out of an
 // output pair of its own (engine 1 the main one).
 //==============================================================================
-class FM1CeptionProcessor : public juce::AudioProcessor
+class FM1CeptionProcessor : public juce::AudioProcessor,
+                            public fm1c::RemoteFM1Link::Host,
+                            private juce::AsyncUpdater
 {
 public:
     static constexpr int kMaxEngines = 8;
@@ -171,6 +174,15 @@ public:
 
     juce::AudioProcessorValueTreeState& getApvts() noexcept { return apvts; }
 
+    /** The FM-1 running RemoteFM1 that can be the selected engine's panel (one per process). */
+    fm1c::RemoteFM1Link& remoteLink() noexcept { return *remote; }
+
+    // fm1c::RemoteFM1Link::Host (on the link's thread)
+    std::shared_ptr<fm1c::EngineHandle> remoteEngine (int& slot) override;
+    float remoteMaster (int slot) override;
+    void setRemoteMaster (int slot, float value) override;
+    void remoteMidiIn (const juce::uint8* msgs, int n) override;
+
 private:
     struct Slot
     {
@@ -201,6 +213,8 @@ private:
         float gain = 1.0f;
     };
 
+    void handleAsyncUpdate() override;
+
     static BusesProperties outputBuses();
     juce::AudioProcessorValueTreeState::ParameterLayout buildParameterLayout();
     void startEngine (Slot&);
@@ -229,5 +243,15 @@ private:
     std::vector<float> monoScratch;
     std::atomic<float> peak[2] { 0.0f, 0.0f };
     std::atomic<int> editorW { 0 }, editorH { 0 };
+
+    // the RemoteFM1 unit: its TRS MIDI in, taken into processBlock's MIDI (link thread -> audio
+    // thread), and its MASTER pot, set on the message thread
+    juce::SharedResourcePointer<fm1c::RemoteFM1Link> remote;
+    static constexpr int kRemoteMidi = 512;
+    juce::AbstractFifo remoteFifo { kRemoteMidi };
+    juce::MidiBuffer remoteScratch;   // the host's MIDI without the unit's own panel events
+    std::array<std::array<juce::uint8, 4>, kRemoteMidi> remoteMidi {};
+    std::atomic<int> remoteMasterSlot { -1 };
+    std::atomic<float> remoteMasterValue { 0.0f };
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (FM1CeptionProcessor)
 };

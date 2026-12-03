@@ -722,6 +722,24 @@ pub unsafe extern "C" fn fm1e_key(e: *const Fm1e, id: u8, down: bool) {
     let _ = (&*e).cmds.send(Cmd::Key { id, down });
 }
 
+/// The velocity (1..127) the next key presses land with (FM-1 only: how hard they hit their pills).
+///
+/// # Safety
+/// `e` a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_key_vel(e: *const Fm1e, vel: u8) {
+    let _ = (&*e).cmds.send(Cmd::KeyVel(vel.clamp(1, 127)));
+}
+
+/// A held key (matrix id 14..40) pressed on to the force of velocity `vel` (1..127): aftertouch.
+///
+/// # Safety
+/// `e` a live handle.
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_pressure(e: *const Fm1e, id: u8, vel: u8) {
+    let _ = (&*e).cmds.send(Cmd::Pressure { id, vel: vel.clamp(1, 127) });
+}
+
 /// An encoder (the matrix encoder) turned by `clicks`.
 ///
 /// # Safety
