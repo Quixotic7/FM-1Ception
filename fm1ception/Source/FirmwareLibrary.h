@@ -6,8 +6,8 @@
 namespace fm1c
 {
 //==============================================================================
-// The firmware library (MENU > Firmware Library): every .fwsc under a folder the
-// user picks, found by a recursive scan, and what the user says of each (its
+// The firmware library (MENU > Firmware Library): every .fwsc (and native .rfm1)
+// under a folder the user picks, found by a recursive scan, and what the user says of each (its
 // category, rating, source URL, a name of their own) in one JSON file beside
 // the per-firmware settings (FirmwarePrefs.h):
 //
@@ -91,6 +91,12 @@ public:
         /** The times it was loaded into an engine (noteLaunch). */
         int launches = 0;
 
+        /** A native firmware (.rfm1, run on wasm3) rather than an FM-1 package: fm1e_probe_package's
+            identity for one is "rfm1:<id>", or "rfm1-fantasy:<id>" for a Fantasy CFW. */
+        bool isRfm1() const { return isRfm1Identity (identity); }
+        /** A Fantasy CFW: an .rfm1 that runs only in hosts (more memory, the shared folder). */
+        bool isFantasy() const { return identity.startsWith (kFantasyIdentity); }
+
         /** The user's name for it, else the lists', else its own (ownName). */
         juce::String name() const;
         /** name() but the user's. */
@@ -123,6 +129,16 @@ public:
         SharedFirmwareLibrary: the tests', so they never touch the user's library. */
     static void useDatabase (const juce::File&);
     static constexpr const char* kSuffix = ".fwsc";
+    /** A native firmware's (.rfm1, on wasm3): the library and the Cloud keep them as well. */
+    static constexpr const char* kRfm1Suffix = ".rfm1";
+    /** The files the library looks for, and the file choosers offer: "*.fwsc;*.rfm1". */
+    static constexpr const char* kWildcard = "*.fwsc;*.rfm1";
+    static constexpr const char* kRfm1Identity = "rfm1:";
+    static constexpr const char* kFantasyIdentity = "rfm1-fantasy:";
+    static bool isRfm1Identity (const juce::String& identity)
+    {
+        return identity.startsWith (kRfm1Identity) || identity.startsWith (kFantasyIdentity);
+    }
 
     juce::File getRoot() const { return root; }
     /** Sets the folder (and scans it). */
@@ -194,6 +210,9 @@ public:
     void setCloudColumns (const juce::String& s) { if (s != cloudColumns) { cloudColumns = s; markDirty(); } }
     bool isCloudShown() const { return cloudShown; }
     void setCloudShown (bool b) { if (b != cloudShown) { cloudShown = b; markDirty(); } }
+    /** Of the Cloud's tabs, CLOUD RFM1 (the .rfm1s) rather than CLOUD (the .fwscs). */
+    bool isRfm1Shown() const { return rfm1Shown; }
+    void setRfm1Shown (bool b) { if (b != rfm1Shown) { rfm1Shown = b; markDirty(); } }
     /** The window's info panel shown (InfoPanel). */
     bool isInfoShown() const { return infoShown; }
     void setInfoShown (bool b) { if (b != infoShown) { infoShown = b; markDirty(); } }
@@ -246,7 +265,7 @@ private:
     std::vector<Record> records;
     juce::String windowState, columns, cloudColumns;
     juce::Time diskTime;
-    bool dirty = false, scanning = false, scanAgain = false, cloudShown = false, infoShown = true, tilesShown = false;
+    bool dirty = false, scanning = false, scanAgain = false, cloudShown = false, rfm1Shown = false, infoShown = true, tilesShown = false;
 
     std::unique_ptr<Scanner> scanner;
     juce::CriticalSection resultLock;

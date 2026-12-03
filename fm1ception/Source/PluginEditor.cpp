@@ -1,6 +1,7 @@
 #include "PluginEditor.h"
 #include "Theme.h"
 #include "fm1ception_device.h"
+#include "Rfm1Folder.h"
 
 using namespace fm1c;
 
@@ -718,7 +719,6 @@ void FM1CeptionEditor::showMainMenu()
 
     m.addItem ("Firmware Library...", [safe] { if (safe) safe->showLibrary(); });
     m.addItem ("Attached FM-1...", [safe] { if (safe) safe->showDevice(); });
-    m.addSubMenu ("RemoteFM1 Panel", remoteMenu());
     perEngine ("Load Firmware", false, [] (FM1CeptionEditor& e, int i) { e.chooseFile (i, false); });
     if (n == 1)
     {
@@ -742,6 +742,13 @@ void FM1CeptionEditor::showMainMenu()
         for (int i = 0; i < n; ++i)
             init.addItem (engineLabel (i), loaded[(size_t) i], false, [p = &proc, i] { p->initEngine (i); });
         m.addSubMenu ("Init Engine", init);
+    }
+    {
+        // the FM-1 running RemoteFM1 as a panel, then the native firmwares' shared folder
+        auto remote = remoteMenu();
+        remote.addSeparator();
+        remote.addSubMenu ("Fantasy CFW Folder", fantasyFolderMenu());
+        m.addSubMenu ("RemoteFM1", remote);
     }
 
     m.addSeparator();
@@ -787,6 +794,13 @@ void FM1CeptionEditor::showMainMenu()
     option ("Screens Only  -  no knobs under the screen", Option::screensOnly);
     option ("Edit Buttons Show  -  the panel buttons in a row of their own", Option::editButtons);
     option ("Large Keyboard  -  the keys across the whole engine", Option::largeKeyboard);
+    view.addSeparator();
+    view.addSectionHeader ("Labels");
+    {
+        const bool on = proc.hasViewOption (Option::firmwareLabels);
+        view.addItem ("Firmware Labels  -  the knobs, buttons and keys named as the firmware names them (.rfm1)", true, on,
+                      [p = &proc, on] { p->setViewOption (Option::firmwareLabels, ! on); });
+    }
     m.addSubMenu (juce::String ("View  (") + (hardware() ? "Hardware" : tabbed() ? "Tabbed" : "Tiled") + ")", view);
 
     const bool multi = proc.isMultiOut();
@@ -807,6 +821,38 @@ void FM1CeptionEditor::showMainMenu()
                false, false, nullptr);
 
     m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&menuButton));
+}
+
+juce::PopupMenu FM1CeptionEditor::fantasyFolderMenu()
+{
+    juce::Component::SafePointer<FM1CeptionEditor> safe (this);
+    const auto now = fm1c::rfm1::folder();
+    const bool chosen = fm1c::rfm1::chosenFolder() != juce::File();
+    juce::PopupMenu m;
+    m.addItem (now.getFullPathName(), false, false, nullptr);
+    m.addItem ("Where Fantasy CFWs (ElastiCat, ...) keep their samples and data: audio, code and data", false, false, nullptr);
+    m.addSeparator();
+    m.addItem ("Choose...", [safe, now]
+    {
+        if (safe == nullptr)
+            return;
+        safe->chooser = std::make_unique<juce::FileChooser> ("The folder Fantasy CFWs share (RemoteFM1)",
+                                                             now.isDirectory() ? now : now.getParentDirectory());
+        safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                                    [] (const juce::FileChooser& fc)
+                                    {
+                                        if (const auto f = fc.getResult(); f.isDirectory())
+                                            fm1c::rfm1::choose (f);
+                                    });
+    });
+    m.addItem ("Use the Default  (where FM1VST keeps it)", chosen, false, [] { fm1c::rfm1::choose ({}); });
+    m.addItem (juce::String ("Show in ") + (juce::SystemStats::getOperatingSystemType() & juce::SystemStats::MacOSX ? "Finder" : "Explorer"),
+               true, false, [now]
+               {
+                   now.createDirectory();
+                   now.revealToUser();
+               });
+    return m;
 }
 
 void FM1CeptionEditor::showEngineMenu (int slot, int lcdRow)
@@ -981,7 +1027,8 @@ void FM1CeptionEditor::showDevice (const juce::File& package)
                 int matches = 0;
                 for (const auto& item : library->library.items())
                 {
-                    if (! item.isPackage || ! item.file.existsAsFile())
+                    // (an .rfm1 runs here, but is no package the unit can be flashed with)
+                    if (! item.isPackage || item.isRfm1() || ! item.file.existsAsFile())
                         continue;
                     if (item.parsedName.equalsIgnoreCase (name) || item.name().equalsIgnoreCase (name)
                         || item.file.getFileNameWithoutExtension().equalsIgnoreCase (name))
@@ -1079,7 +1126,7 @@ void FM1CeptionEditor::chooseFile (int slot, bool exporting)
     chooser = std::make_unique<juce::FileChooser> (
         exporting ? "Export engine " + juce::String (slot + 1) + " as a shared save"
                   : "Load a firmware into engine " + juce::String (slot + 1),
-        start, exporting ? "*.fm1save" : "*.fwsc;*.fm1save;*.json;*.fm1ception");
+        start, exporting ? "*.fm1save" : "*.fwsc;*.rfm1;*.fm1save;*.json;*.fm1ception");
 
     const int flags = exporting
         ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
@@ -1103,6 +1150,6 @@ void FM1CeptionEditor::chooseFile (int slot, bool exporting)
 void FM1CeptionEditor::launch (int slot, const juce::File& file)
 {
     proc.loadFile (slot, file);
-    if (file.hasFileExtension (fm1c::FirmwareLibrary::kSuffix))
+    if (file.hasFileExtension ("fwsc;rfm1"))
         library->library.noteLaunch (file);
 }

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include "fm1ception_device.h"
+#include "Rfm1Folder.h"
 
 namespace
 {
@@ -86,6 +87,7 @@ FM1CeptionProcessor::FM1CeptionProcessor()
 {
     mainVolume = dynamic_cast<juce::AudioParameterFloat*> (apvts.getParameter ("main"));
     jassert (mainVolume != nullptr);
+    fm1c::rfm1::apply();
 
     const auto mhz = (int) fm1e_default_mhz();
     for (int i = 0; i < kMaxEngines; ++i)

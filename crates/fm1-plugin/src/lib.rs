@@ -314,6 +314,7 @@ impl Fm1 {
                 speed: 0.0,
                 starved: 0,
                 late: 0,
+                labels: Default::default(),
             }),
             quit: Default::default(),
             editor_out: Mutex::default(),

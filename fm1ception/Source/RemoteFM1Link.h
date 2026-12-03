@@ -35,7 +35,7 @@ namespace fm1c
 //
 // One link per process, whatever the number of plugin instances (each holds it through a
 // juce::SharedResourcePointer; the last one to go ends the unit's session): the instance it
-// follows (the owner) is the first one opened, or the one MENU > RemoteFM1 Panel last asked for. It follows
+// follows (the owner) is the first one opened, or the one MENU > RemoteFM1 last asked for. It follows
 // the owner's selected engine, so selecting another engine moves the unit to it. Everything runs
 // on the link's own thread: the unit plays the engine with the plugin's window closed too.
 //

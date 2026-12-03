@@ -1,5 +1,6 @@
 #include "LibraryWindow.h"
 #include "Theme.h"
+#include "fm1ception_engine.h"
 
 namespace fm1c
 {
@@ -9,6 +10,40 @@ using Item = FirmwareLibrary::Item;
 using Category = FirmwareLibrary::Category;
 
 const juce::Colour rowA { 0xff1c1d20 }, rowB { 0xff202124 };
+
+/** What it is: a .fwsc, an .rfm1 or a Fantasy CFW. */
+juce::String formatOf (const Item& it)
+{
+    return it.isFantasy() ? "Fantasy CFW" : it.isRfm1() ? "RFM1 native" : it.file.hasFileExtension ("rfm1") ? ".rfm1" : ".fwsc";
+}
+
+/** An .rfm1's manifest, as fm1e_rfm1_manifest reads it (kept by its digest: a file is read once). */
+juce::var manifestOf (const Item& it)
+{
+    static std::map<juce::String, juce::var> kept;
+    if (! it.isRfm1())
+        return {};
+    if (const auto k = kept.find (it.digest); k != kept.end())
+        return k->second;
+    juce::MemoryBlock bytes;
+    juce::var v;
+    if (it.file.loadFileAsData (bytes))
+    {
+        std::vector<uint8_t> json (1 << 16);
+        auto n = fm1e_rfm1_manifest ((const uint8_t*) bytes.getData(), bytes.getSize(), json.data(), json.size());
+        if (n > (int64_t) json.size())
+        {
+            json.resize ((size_t) n);
+            n = fm1e_rfm1_manifest ((const uint8_t*) bytes.getData(), bytes.getSize(), json.data(), json.size());
+        }
+        if (n > 0)
+            v = juce::JSON::parse (juce::String::fromUTF8 ((const char*) json.data(), (int) n));
+    }
+    if (kept.size() > 64)
+        kept.clear();
+    kept[it.digest] = v;
+    return v;
+}
 constexpr float kStar = 13.0f, kStarGap = 1.5f, kStarsX = 6.0f;
 
 /** The tiles' sort menu: a column of the table's, and which way. */
@@ -845,18 +880,22 @@ LibraryView::LibraryView (FirmwareLibrary& lib, Engines e, CloudCatalog* c, Scre
     addAndMakeVisible (rescanButton);
     cleanButton.onClick = [this] { confirmCleanUp(); };
     addAndMakeVisible (cleanButton);
-    refreshButton.setTooltip ("Fetch mutant.cloud's list of firmwares again");
+    refreshButton.setTooltip ("Fetch the lists of firmwares again: mutant.cloud's and RemoteFM1's");
     refreshButton.onClick = [this] { if (cloud != nullptr) cloud->refresh(); };
     addChildComponent (refreshButton);
 
     localTab.setTooltip ("The firmwares in your folder");
-    cloudTab.setTooltip ("Community firmwares from mutant.cloud's list, to download into your folder");
+    cloudTab.setTooltip ("Community firmwares (.fwsc) from mutant.cloud's list, to download into your folder");
+    cloudRfm1Tab.setTooltip ("Native firmwares (.rfm1) from RemoteFM1's catalog, to download into your folder");
     localTab.setConnectedEdges (juce::Button::ConnectedOnRight);
-    cloudTab.setConnectedEdges (juce::Button::ConnectedOnLeft);
-    localTab.onClick = [this] { showCloud (false); };
-    cloudTab.onClick = [this] { showCloud (true); };
+    cloudTab.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+    cloudRfm1Tab.setConnectedEdges (juce::Button::ConnectedOnLeft);
+    localTab.onClick = [this] { showTab (Tab::local); };
+    cloudTab.onClick = [this] { showTab (Tab::cloud); };
+    cloudRfm1Tab.onClick = [this] { showTab (Tab::cloudRfm1); };
     addAndMakeVisible (localTab);
     addAndMakeVisible (cloudTab);
+    addAndMakeVisible (cloudRfm1Tab);
     infoButton.setTooltip ("The panel at the right: the firmware under the mouse, else the one selected, with its screens");
     infoButton.setClickingTogglesState (true);
     infoButton.setToggleState (library.isInfoShown(), juce::dontSendNotification);
@@ -908,6 +947,7 @@ LibraryView::LibraryView (FirmwareLibrary& lib, Engines e, CloudCatalog* c, Scre
     h.addColumn ("FILE NAME", fileName, 210, 90, 2000, flags);
     h.addColumn ("FIRMWARE NAME", firmwareName, 190, 90, 2000, flags);
     h.addColumn ("VERSION", version, 80, 50, 300, flags);
+    h.addColumn ("FORMAT", format, 96, 60, 300, flags);
     h.addColumn ("AUTHOR", author, 130, 60, 600, flags);
     h.addColumn ("BUILT ON", builtOn, 110, 60, 400, flags);
     h.addColumn ("DESCRIPTION", description, 260, 90, 3000, flags);
@@ -925,7 +965,7 @@ LibraryView::LibraryView (FirmwareLibrary& lib, Engines e, CloudCatalog* c, Scre
     {
         h.restoreFromString (saved);
         // (a column the saved layout does not know goes last: these go beside the one they follow)
-        for (const auto [column, after] : { std::pair (subcategory, category), std::pair (builtOn, author), std::pair (launches, rating) })
+        for (const auto [column, after] : { std::pair (subcategory, category), std::pair (builtOn, author), std::pair (launches, rating), std::pair (format, version) })
             if (! saved.contains ("id=\"" + juce::String ((int) column) + "\""))
                 h.moveColumn (column, h.getIndexOfColumnId (after, false) + 1);
     }
@@ -954,7 +994,7 @@ LibraryView::LibraryView (FirmwareLibrary& lib, Engines e, CloudCatalog* c, Scre
     if (cloud != nullptr)
         cloud->addChangeListener (this);
     refill();
-    showCloud (cloud != nullptr && library.isCloudShown());
+    showTab (cloud == nullptr || ! library.isCloudShown() ? Tab::local : library.isRfm1Shown() ? Tab::cloudRfm1 : Tab::cloud);
     startTimer (80);
 }
 
@@ -985,15 +1025,19 @@ void LibraryView::refreshFromLibrary()
         cloud->refreshOnce();
 }
 
-void LibraryView::showCloud (bool on)
+void LibraryView::showTab (Tab tab)
 {
-    on = on && cloud != nullptr;
+    const bool on = tab != Tab::local && cloud != nullptr;
+    const bool rfm1 = on && tab == Tab::cloudRfm1;
     if (on && cloudTable == nullptr)
     {
         cloudTable = std::make_unique<CloudView> (*cloud, library, engines);
+        cloudTable->setRfm1 (rfm1);
         cloudTable->setSearch (search.getText());
         addChildComponent (*cloudTable);
     }
+    if (on)
+        cloudTable->setRfm1 (rfm1);
     if (cloudTable != nullptr)
         cloudTable->setVisible (on);
     table.setVisible (! on && ! areTilesShown());
@@ -1005,10 +1049,17 @@ void LibraryView::showCloud (bool on)
     refreshButton.setVisible (on);
     refreshButton.setEnabled (cloud != nullptr && ! cloud->isFetching());
     localTab.setToggleState (! on, juce::dontSendNotification);
-    cloudTab.setToggleState (on, juce::dontSendNotification);
+    cloudTab.setToggleState (on && ! rfm1, juce::dontSendNotification);
+    cloudRfm1Tab.setToggleState (rfm1, juce::dontSendNotification);
     search.setTextToShowWhenEmpty (on ? "Search names, authors, about" : "Search names", theme::dimSilk);
     if (cloud != nullptr)
+    {
         library.setCloudShown (on);
+        if (on)
+            library.setRfm1Shown (rfm1);
+    }
+    overSource = false;
+    setMouseCursor (juce::MouseCursor::NormalCursor);
     if (on)
         cloud->refreshOnce();
     infoStale = true;
@@ -1138,9 +1189,29 @@ InfoPanel::Info LibraryView::infoOf (const Item& it) const
     i.category = FirmwareLibrary::categoryName (it.shownCategory())
                + (it.subcategory.isNotEmpty() ? juce::String (juce::CharPointer_UTF8 (" \xc2\xb7 ")) + it.subcategory : juce::String());
     i.rating = it.rating;
-    i.note = it.isPackage ? howListed (it) : juce::String ("Not an FM-1 update package");
+    i.note = it.isPackage ? howListed (it)
+           : it.file.hasFileExtension ("rfm1") ? juce::String ("An .rfm1 this host cannot run")
+                                               : juce::String ("Not an FM-1 update package");
     addListed (i, it.listing.tags, it.listing.base,
                FirmwareFacts::get().of (it.listing.repo.isNotEmpty() ? it.listing.repo : it.url));
+    i.facts.push_back ({ "Format", formatOf (it) });
+    if (const auto m = manifestOf (it); m.isObject())
+    {
+        juce::StringArray authors, folders;
+        if (const auto* a = m["authors"].getArray())
+            for (const auto& x : *a)
+                authors.add (x.toString());
+        if (const auto* f = m["folders"].getDynamicObject())
+            for (const auto& [folder, access] : f->getProperties())
+                folders.add (folder.toString() + (access.toString() == "r" ? " (read)" : " (read, write)"));
+        for (const auto& [label, value] : { std::pair<juce::String, juce::String> { "Authors", authors.joinIntoString (", ") },
+                                            { "License", m["license"].toString() },
+                                            { "Memory", juce::File::descriptionOfSizeInBytes ((juce::int64) m["memory_bytes"]) },
+                                            { "Shared folder", folders.joinIntoString (", ") },
+                                            { "Built from", m["source_url"].toString() } })
+            if (value.isNotEmpty())
+                i.facts.push_back ({ label, value });
+    }
     i.facts.push_back ({ "File", it.file.getFileName() });
     i.facts.push_back ({ "Folder", shortPath (it.file.getParentDirectory()) });
     i.facts.push_back ({ "Added", formatDay (it.added) });
@@ -1172,6 +1243,8 @@ InfoPanel::Info LibraryView::infoOf (const CloudCatalog::Entry& e) const
     i.key = "cloud:" + e.key();
     i.title = e.shownName();
     i.version = e.beta && e.version.isNotEmpty() ? e.version + " beta" : e.version;
+    if (e.rfm1)
+        i.facts.push_back ({ "Format", e.formatName() });
     i.author = e.author;
     i.about = e.about;
     const auto st = cloud->statusOf (e);
@@ -1241,7 +1314,7 @@ void LibraryView::mouseMove (const juce::MouseEvent& e)
 void LibraryView::mouseDown (const juce::MouseEvent& e)
 {
     if (isCloudShown() && pathArea.contains (e.getPosition()))
-        juce::URL (CloudCatalog::kSourcePage).launchInDefaultBrowser();
+        juce::URL (isRfm1Shown() ? CloudCatalog::kRfm1SourcePage : CloudCatalog::kSourcePage).launchInDefaultBrowser();
     for (const auto& c : chips)
         if (c.area.contains (e.getPosition()))
             return chipClicked (c, e.mods);
@@ -1527,6 +1600,7 @@ void LibraryView::resort()
             case subcategory:  return it.subcategory;
             case builtOn:      return it.listing.base;
             case sourceUrl:    return it.url;
+            case format:       return formatOf (it);
             default:           return {};
         }
     };
@@ -1626,11 +1700,11 @@ void LibraryView::updateStatus()
         status = juce::String (total) + " firmware" + (total == 1 ? "" : "s");
 
     if (root == juce::File())
-        emptyNote = "Set Path... picks the folder your firmwares (.fwsc) are in. It is searched, subfolders and all.";
+        emptyNote = "Set Path... picks the folder your firmwares (.fwsc, .rfm1) are in. It is searched, subfolders and all.";
     else if (library.isRootMissing())
         emptyNote = "The library's folder is not there. Is its drive connected?";
     else if (total == 0)
-        emptyNote = library.isScanning() ? "Looking through the folder..." : "No .fwsc files in this folder or under it.";
+        emptyNote = library.isScanning() ? "Looking through the folder..." : "No .fwsc or .rfm1 files in this folder or under it.";
     else if (shown == 0 && filtering())
         emptyNote = search.getText().trim().isEmpty() ? juce::String ("No firmware passes these filters. All shows every one.")
                                                       : "No firmware with \"" + search.getText().trim() + "\" passes these filters.";
@@ -1714,7 +1788,7 @@ void LibraryView::paint (juce::Graphics& g)
     g.setFont (font);
     if (cloudShown)
     {
-        const juce::String source ("mutant.cloud  -  firmware.json");
+        const juce::String source (isRfm1Shown() ? "RemoteFM1FW  -  the .rfm1 catalog" : "mutant.cloud  -  firmware.json");
         g.setColour (overSource ? theme::amber : theme::silk);
         g.strokePath (linkIcon (pathArea.toFloat().withWidth (18.0f).reduced (3.0f, 0.0f).withSizeKeepingCentre (12.0f, 12.0f)),
                       juce::PathStrokeType (1.2f));
@@ -1767,6 +1841,7 @@ void LibraryView::resized()
     {
         localTab.setBounds (bar.removeFromLeft (kTabW));
         cloudTab.setBounds (bar.removeFromLeft (kTabW));
+        cloudRfm1Tab.setBounds (bar.removeFromLeft (kTabW + 34));
         bar.removeFromLeft (14);
     }
     else
@@ -1856,6 +1931,10 @@ void LibraryView::paintCell (juce::Graphics& g, int row, int column, int w, int 
         case builtOn:
             g.setColour (theme::silk);
             g.drawText (it.listing.base, r, juce::Justification::centredLeft, true);
+            break;
+        case format:
+            g.setColour (it.isFantasy() ? theme::amber : theme::dimSilk);
+            g.drawText (formatOf (it), r, juce::Justification::centredLeft, true);
             break;
         case launches:
             g.setColour (it.launches > 0 ? theme::silk : theme::dimSilk.withAlpha (0.6f));
@@ -1981,6 +2060,11 @@ juce::String LibraryView::getCellTooltip (int row, int column)
             if (it.listing.base.isNotEmpty())
                 return "Made from " + it.listing.base + "'s code, as the Cloud list says";
             return isBase (it) ? juce::String ("Others are built on it") : juce::String();
+        case format:
+            return it.isFantasy() ? "A Fantasy CFW: a native firmware (.rfm1) that runs only in hosts, with more memory "
+                                    "and the shared RemoteFM1 folder (its samples and data)"
+                 : it.isRfm1() ? "A native firmware (.rfm1): built for this computer and run on wasm3, not emulated"
+                               : "An FM-1 firmware package (.fwsc), run on the emulated FM-1";
         case launches:
             return it.launches == 1 ? juce::String ("Loaded into an engine once")
                                     : "Loaded into an engine " + juce::String (it.launches) + " times";

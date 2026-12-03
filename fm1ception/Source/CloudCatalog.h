@@ -35,6 +35,15 @@ namespace fm1c
 // to be an FM-1 package (fm1e_probe_package), and the Hub's own if it gave a
 // checksum: a server's error page is not written anywhere.
 //
+// The native firmwares (.rfm1, run on wasm3) come from where RemoteFM1's site
+// and iOS app get them: the site's catalog (remotefm1.com/catalog.json, each
+// firmware's "rfm1": its file beside the catalog, its size and SHA-256), the
+// RemoteFM1FW release they are published in (its .rfm1 assets, with GitHub's
+// digests: what the site has yet to list) and that repository's cards (what a
+// firmware the site has yet to list is). They are rows of their own ("rfm1/<id>"),
+// never merged with a .fwsc's; one has to come back as the size and checksum
+// listed, and as an .rfm1 this host runs (fm1e_probe_package).
+//
 // Message thread only (the fetches have threads of their own).
 //==============================================================================
 class CloudCatalog : public juce::ChangeBroadcaster,
@@ -47,6 +56,16 @@ public:
     static constexpr const char* kSourcePage = "https://mutant.cloud";
     static constexpr const char* kHubCatalogUrl = "https://thefirmwarehub.com/catalog.json";
     static constexpr const char* kFolderName = "Cloud";
+    /** RemoteFM1's catalog: its firmwares' .rfm1 builds, their files beside it. */
+    static constexpr const char* kRfm1ListUrl = "https://remotefm1.com/catalog.json";
+    /** The .rfm1s' catalog as people read it: a table of every one, its author, licence and source. */
+    static constexpr const char* kRfm1SourcePage = "https://github.com/Quixotic7/RemoteFM1FW";
+    /** The release the .rfm1s are published in (GitHub's API for it: its assets and their digests). */
+    static constexpr const char* kRfm1ReleaseUrl = "https://api.github.com/repos/Quixotic7/RemoteFM1FW/releases/latest";
+    /** What the release's firmwares are, by id (for those the site has yet to list). */
+    static constexpr const char* kRfm1CardsUrl = "https://raw.githubusercontent.com/Quixotic7/RemoteFM1FW/main/catalog/catalog.json";
+    /** The id an .rfm1's row has: this, then its manifest's id. */
+    static constexpr const char* kRfm1Prefix = "rfm1/";
 
     struct Entry
     {
@@ -76,12 +95,20 @@ public:
         bool beta = false, archived = false;
         /** Its list keeps its package current (mutant.cloud's): the Hub's does not replace it. */
         bool current = false;
+        /** A native firmware (.rfm1): `package` is its file, `sha256` and `size` what it has to be. */
+        bool rfm1 = false;
+        /** A Fantasy CFW: an .rfm1 that runs only in hosts (more memory, the shared folder). */
+        bool fantasy = false;
+        /** Its size in bytes, when its list gives it (the .rfm1s'); 0 if not. */
+        juce::int64 size = 0;
 
         /** id@version: what the library's Item::cloudId holds. */
         juce::String key() const { return id + "@" + version; }
         juce::String title() const { return version.isEmpty() ? name : name + " " + version; }
         /** Its name as the tables show it: a base's marked so. */
         juce::String shownName() const { return isBase ? name + FirmwareLibrary::kBaseMark : name; }
+        /** What it is, for the tables: "Fantasy CFW", "RFM1 native" or "" (a .fwsc). */
+        juce::String formatName() const { return fantasy ? "Fantasy CFW" : rfm1 ? "RFM1 native" : juce::String(); }
         juce::String fileName() const;
         /** Its card on the FM-1 Firmware Hub, "" if it has none. */
         juce::String hubPage() const;
@@ -103,16 +130,20 @@ public:
         it lacks (a file:// URL is allowed, and then so are packages on disk); hub: the Hub's catalog
         (an empty URL for none). */
     CloudCatalog (FirmwareLibrary&, juce::File cache,
-                  std::vector<juce::URL> lists = { juce::URL (kListUrl), juce::URL (kFillListUrl) },
+                  std::vector<juce::URL> lists = { juce::URL (kListUrl), juce::URL (kFillListUrl), juce::URL (kRfm1ListUrl),
+                                                   juce::URL (kRfm1ReleaseUrl), juce::URL (kRfm1CardsUrl) },
                   juce::URL hub = juce::URL (kHubCatalogUrl));
     ~CloudCatalog() override;
 
     static juce::File defaultCache();
-    /** Reads mutant.cloud's firmware.json (its firmwares for the FM-1) or fm1-emu's firmwares.json;
-        false (and why) if it is neither. */
-    static bool parse (const juce::String& json, std::vector<Entry>&, juce::String& error);
+    /** Reads mutant.cloud's firmware.json (its firmwares for the FM-1), fm1-emu's firmwares.json, or
+        one of the .rfm1 feeds (RemoteFM1's catalog, the RemoteFM1FW release, its cards: their paths
+        taken from `at`, where it was fetched); false (and why) if it is none of them. */
+    static bool parse (const juce::String& json, std::vector<Entry>&, juce::String& error, const juce::URL& at = {});
     /** The first list's entries, and what the others have that it lacks: a package for one of its
-        with none (the same project, else the same name), an entry it does not have. */
+        with none (the same project, else the same name), an entry it does not have. An .rfm1's row
+        is matched only by another .rfm1's of its id (a newer version's package replacing its), and
+        one left with nothing to download (a card alone) is dropped. */
     static std::vector<Entry> merge (std::vector<std::vector<Entry>>);
     /** Reads the Hub's catalog.json, its packages' paths taken from `at` (where it was fetched). */
     static bool parseHub (const juce::String& json, const juce::URL& at, HubIndex&, juce::String& error);

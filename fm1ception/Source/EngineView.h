@@ -168,6 +168,16 @@ private:
     void paintPopover (juce::Graphics&);
     void paintButton (juce::Graphics&, juce::Rectangle<float>, const juce::String& label, int id, float labelSize);
 
+    // The firmware's own names for the controls (fm1e_labels), when MENU > View > Firmware Labels
+    // is on and it gives them: 49 slots, as the engine's header numbers them.
+    static constexpr int kLabels = 49;
+    void takeLabels();
+    /** The firmware's name for this slot, else `printed`; "" for a control it gives no job. */
+    juce::String labelFor (int slot, const juce::String& printed) const;
+    /** It names this slot (even as nothing). */
+    bool labelled (int slot) const { return juce::isPositiveAndBelow (slot, kLabels) && fwNamed[(size_t) slot]; }
+    void paintKeyLabel (juce::Graphics&, juce::Rectangle<float> face, int keyId, float size, bool black);
+
     FM1CeptionProcessor& proc;
     const int index;
     std::shared_ptr<EngineHandle> handle;
@@ -188,6 +198,10 @@ private:
     bool drawnMute = false, drawnSolo = false, drawnAudible = true;
     int softRow = -1, prefsRevision = -1;
     bool selectedMark = false;
+
+    std::array<juce::String, kLabels> fwLabels;
+    std::array<bool, kLabels> fwNamed {};
+    std::string fwLabelsJson;
 
     std::array<bool, 64> down {};
     std::array<bool, 64> latched {};

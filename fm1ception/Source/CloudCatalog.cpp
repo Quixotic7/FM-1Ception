@@ -11,6 +11,8 @@ namespace
 {
 constexpr size_t kMaxList = 4u << 20, kMaxHub = 16u << 20, kMaxPage = 16u << 20, kMaxPackage = 32u << 20;
 constexpr int kTimeoutMs = 20000;
+/** nameRefs' key for an .rfm1's name: this, then the name. */
+constexpr const char* kRfm1NameKey = "rfm1|";
 
 juce::String hostOf (const juce::URL& u)
 {
@@ -56,6 +58,156 @@ juce::String repoKey (const juce::String& url)
     if (s.endsWith (".git"))
         s = s.dropLastCharacters (4);
     return s;
+}
+
+/** Why these bytes are not the package an entry names: "" if they are (an FM-1 package, or for an
+    .rfm1's row an .rfm1 this host runs, at its listed size). */
+juce::String packageProblem (const CloudCatalog::Entry& e, const juce::MemoryBlock& b, const juce::String& host)
+{
+    char identity[64] {}, name[256] {}, digest[64] {};
+    const bool ok = fm1e_probe_package ((const uint8_t*) b.getData(), b.getSize(), identity, sizeof (identity), name,
+                                        sizeof (name), digest, sizeof (digest)) == 0;
+    const bool isRfm1 = FirmwareLibrary::isRfm1Identity (juce::String::fromUTF8 (identity));
+    if (! e.rfm1)
+        return ok && ! isRfm1 ? juce::String() : "What " + host + " sent is not an FM-1 firmware package";
+    if (e.size > 0 && (juce::int64) b.getSize() != e.size)
+        return "What " + host + " sent is not the .rfm1 its list names (" + juce::String ((juce::int64) b.getSize())
+             + " bytes, not " + juce::String (e.size) + ")";
+    if (! ok)
+        return "What " + host + " sent will not run here: " + juce::String::fromUTF8 (name);
+    return isRfm1 ? juce::String() : "What " + host + " sent is not an .rfm1";
+}
+
+/** A digest (or GitHub's "sha256:..."), as 64 hex digits; "" if it is none. */
+juce::String sha256Of (const juce::String& s)
+{
+    const auto hex = s.fromFirstOccurrenceOf ("sha256:", false, true).isNotEmpty() ? s.fromFirstOccurrenceOf ("sha256:", false, true) : s;
+    return hex.length() == 64 && hex.containsOnly ("0123456789abcdefABCDEF") ? hex.toLowerCase() : juce::String();
+}
+
+/** "elasticat" -> "Elasticat", "after_images" -> "After Images": a name for an .rfm1 its list does
+    not name (its manifest names it once it is downloaded). */
+juce::String nameOfId (const juce::String& id)
+{
+    juce::StringArray words;
+    words.addTokens (id, "_", {});
+    for (auto& w : words)
+        w = w.substring (0, 1).toUpperCase() + w.substring (1);
+    return words.joinIntoString (" ");
+}
+
+/** A firmware's id from its .rfm1's name, "<id>-<version>.rfm1" as RemoteFM1FW names them; empty for another name. */
+juce::String rfm1IdOf (const juce::String& fileName)
+{
+    if (! fileName.endsWithIgnoreCase (FirmwareLibrary::kRfm1Suffix))
+        return {};
+    const auto id = fileName.upToFirstOccurrenceOf ("-", false, false);
+    return id.isNotEmpty() && id.containsOnly ("abcdefghijklmnopqrstuvwxyz0123456789_") ? id : juce::String();
+}
+
+/** RemoteFM1's catalog.json: its firmwares that have an .rfm1 ("rfm1": its file beside the catalog,
+    its size and SHA-256; "virtual" for a Fantasy CFW). */
+bool readRfm1Site (const juce::var& v, const juce::URL& at, std::vector<CloudCatalog::Entry>& out)
+{
+    const auto* firmwares = v["firmwares"].getArray();
+    if (firmwares == nullptr || ! v.hasProperty ("fwCatalog"))
+        return false;
+    const juce::URL base (at.isEmpty() ? juce::URL (CloudCatalog::kRfm1ListUrl) : at);
+    for (const auto& e : *firmwares)
+    {
+        const auto& r = e["rfm1"];
+        if (! r.isObject())
+            continue;
+        CloudCatalog::Entry x;
+        x.rfm1 = true;
+        // its file's name, as the release and the cards know it ("after_images"), where the site's own id
+        // may differ ("afterimages"): one firmware, one row
+        const auto file = textOf (r["url"]).isNotEmpty() ? textOf (r["url"]) : textOf (r["file"]);
+        const auto fromFile = rfm1IdOf (file.fromLastOccurrenceOf ("/", false, false));
+        x.id = CloudCatalog::kRfm1Prefix + (fromFile.isNotEmpty() ? fromFile : textOf (e["id"]));
+        x.name = textOf (e["name"]);
+        x.version = textOf (r["version"]).isNotEmpty() ? textOf (r["version"]) : textOf (e["version"]);
+        x.author = textOf (e["authorFull"]).isNotEmpty() ? textOf (e["authorFull"]) : textOf (e["author"]);
+        x.license = textOf (e["license"]);
+        x.about = textOf (e["what"]).isNotEmpty() ? textOf (e["what"]) : textOf (e["tag"]);
+        x.repo = textOf (e["repo"]).isNotEmpty() ? "https://github.com/" + textOf (e["repo"]) : textOf (e["source"]);
+        x.homepage = textOf (e["site"]);
+        x.category = FirmwareLibrary::categoryFromName (textOf (e["category"]));
+        if (x.category != FirmwareLibrary::Category::none)
+            x.tags.add (FirmwareLibrary::categoryName (x.category).toLowerCase());
+        x.beta = (bool) e.getProperty ("beta", false);
+        x.fantasy = (bool) r.getProperty ("virtual", false);
+        if (file.isNotEmpty())
+            x.package = CloudCatalog::resolve (base, file);
+        x.sha256 = sha256Of (textOf (r["sha256"]));
+        x.size = (juce::int64) r.getProperty ("size", 0);
+        if (const auto image = textOf (e["image"]); image.isNotEmpty())
+            x.card = CloudCatalog::resolve (base, image);
+        for (const auto& [label, key] : { std::pair { "Play in browser", "play" }, { "Editor", "editor" }, { "Release", "release" } })
+            if (const auto url = textOf (e[key]); url.startsWithIgnoreCase ("http"))
+                x.links.push_back ({ label, url });
+        if (textOf (e["id"]).isEmpty() || x.package.isEmpty())
+            continue;
+        if (x.name.isEmpty())
+            x.name = nameOfId (textOf (e["id"]));
+        out.push_back (std::move (x));
+    }
+    return true;
+}
+
+/** A GitHub release (its API's JSON): its .rfm1 assets, "<id>-<version>.rfm1", with their digests. */
+bool readRfm1Release (const juce::var& v, std::vector<CloudCatalog::Entry>& out)
+{
+    const auto* assets = v["assets"].getArray();
+    if (assets == nullptr || ! v.hasProperty ("tag_name"))
+        return false;
+    for (const auto& a : *assets)
+    {
+        const auto name = textOf (a["name"]);
+        const auto url = textOf (a["browser_download_url"]);
+        if (! name.endsWithIgnoreCase (FirmwareLibrary::kRfm1Suffix) || url.isEmpty())
+            continue;
+        const auto stem = name.dropLastCharacters ((int) std::strlen (FirmwareLibrary::kRfm1Suffix));
+        const auto id = rfm1IdOf (name);
+        if (id.isEmpty())
+            continue;
+        CloudCatalog::Entry x;
+        x.rfm1 = true;
+        x.id = CloudCatalog::kRfm1Prefix + id;
+        x.name = nameOfId (id);
+        x.version = stem.fromFirstOccurrenceOf ("-", false, false);
+        x.package = url;
+        x.sha256 = sha256Of (textOf (a["digest"]));
+        x.size = (juce::int64) a.getProperty ("size", 0);
+        out.push_back (std::move (x));
+    }
+    return true;
+}
+
+/** RemoteFM1FW's catalog/catalog.json: what each firmware is, by id (no packages: rows of their own
+    only where they fill in an .rfm1's). */
+bool readRfm1Cards (const juce::var& v, const juce::URL& at, std::vector<CloudCatalog::Entry>& out)
+{
+    const auto* firmwares = v["firmwares"].getDynamicObject();
+    if (firmwares == nullptr || ! v.hasProperty ("schema"))
+        return false;
+    const juce::URL base (at.isEmpty() ? juce::URL (CloudCatalog::kRfm1CardsUrl) : at);
+    for (const auto& [key, c] : firmwares->getProperties())
+    {
+        CloudCatalog::Entry x;
+        x.rfm1 = true;
+        x.id = CloudCatalog::kRfm1Prefix + key.toString();
+        x.name = textOf (c["name"]).isNotEmpty() ? textOf (c["name"]) : nameOfId (key.toString());
+        x.author = textOf (c["author"]);
+        x.about = textOf (c["what"]);
+        x.category = FirmwareLibrary::categoryFromName (textOf (c["category"]));
+        if (const auto url = textOf (c["hub_meta"]["image"]["url"]); url.startsWithIgnoreCase ("http"))
+            x.card = url;
+        else if (const auto image = textOf (c["image"]); image.isNotEmpty())
+            x.card = CloudCatalog::resolve (base, image);
+        out.push_back (std::move (x));
+    }
+    return true;
 }
 
 bool readEmu (const juce::var& v, std::vector<CloudCatalog::Entry>& out)
@@ -268,7 +420,7 @@ bool readMutant (const juce::var& v, std::vector<CloudCatalog::Entry>& out)
 //==============================================================================
 juce::String CloudCatalog::Entry::fileName() const
 {
-    return juce::File::createLegalFileName (title()).trim() + FirmwareLibrary::kSuffix;
+    return juce::File::createLegalFileName (title()).trim() + (rfm1 ? FirmwareLibrary::kRfm1Suffix : FirmwareLibrary::kSuffix);
 }
 
 juce::String CloudCatalog::Entry::hubPage() const
@@ -281,7 +433,7 @@ juce::File CloudCatalog::defaultCache()
     return FirmwareLibrary::defaultDatabase().getSiblingFile ("CloudCatalog.json");
 }
 
-bool CloudCatalog::parse (const juce::String& json, std::vector<Entry>& out, juce::String& error)
+bool CloudCatalog::parse (const juce::String& json, std::vector<Entry>& out, juce::String& error, const juce::URL& at)
 {
     out.clear();
     juce::var v;
@@ -290,7 +442,8 @@ bool CloudCatalog::parse (const juce::String& json, std::vector<Entry>& out, juc
         error = "The list is not JSON" + (r.failed() ? ": " + r.getErrorMessage() : juce::String());
         return false;
     }
-    if (! readMutant (v, out) && ! readEmu (v, out))
+    if (! readRfm1Site (v, at, out) && ! readRfm1Release (v, out) && ! readRfm1Cards (v, at, out)
+        && ! readMutant (v, out) && ! readEmu (v, out))
     {
         error = "The list has no firmwares in it";
         return false;
@@ -348,11 +501,48 @@ std::vector<CloudCatalog::Entry> CloudCatalog::merge (std::vector<std::vector<En
     std::set<juce::String> keys;
     std::map<juce::String, size_t> byRepo, byName;
     std::optional<size_t> stockAt;
+    std::map<juce::String, size_t> rfm1At;
     for (size_t n = 0; n < sources.size(); ++n)
     {
         const auto before = out.size();
         for (auto& e : sources[n])
         {
+            if (e.rfm1)
+            {
+                // an .rfm1's row: only another .rfm1's of its id is it
+                if (const auto at = rfm1At.find (e.id); at != rfm1At.end())
+                {
+                    auto& to = out[at->second];
+                    const bool newer = e.downloadable() && to.downloadable()
+                                    && FirmwareLibrary::compareVersions (e.version, to.version).value_or (0) > 0;
+                    if (e.downloadable() && (! to.downloadable() || newer))
+                    {
+                        keys.erase (to.key());
+                        to.package = e.package;
+                        to.version = e.version;
+                        to.sha256 = e.sha256;
+                        to.size = e.size;
+                        keys.insert (to.key());
+                    }
+                    for (auto [field, from] : { std::pair { &to.author, &e.author }, { &to.about, &e.about },
+                                                { &to.license, &e.license }, { &to.repo, &e.repo }, { &to.card, &e.card } })
+                        if (field->isEmpty())
+                            *field = *from;
+                    if (to.category == FirmwareLibrary::Category::none)
+                        to.category = e.category;
+                    // (a release's asset knows no name: a card's or the site's is better)
+                    if (to.name == nameOfId (to.id.fromFirstOccurrenceOf (kRfm1Prefix, false, false)) && e.name.isNotEmpty())
+                        to.name = e.name;
+                    to.fantasy = to.fantasy || e.fantasy;
+                    continue;
+                }
+                if (keys.insert (e.key()).second)
+                {
+                    rfm1At.emplace (e.id, out.size());
+                    out.push_back (std::move (e));
+                }
+                continue;
+            }
             if (n > 0)
             {
                 std::optional<size_t> match;
@@ -390,6 +580,8 @@ std::vector<CloudCatalog::Entry> CloudCatalog::merge (std::vector<std::vector<En
         // a list's own entries are never one another's: only what came before is matched
         for (auto i = before; i < out.size(); ++i)
         {
+            if (out[i].rfm1)
+                continue;
             if (const auto r = repoKey (out[i].repo); r.isNotEmpty())
                 byRepo.emplace (r, i);
             byName.emplace (FirmwareLibrary::normalise (out[i].name), i);
@@ -397,6 +589,8 @@ std::vector<CloudCatalog::Entry> CloudCatalog::merge (std::vector<std::vector<En
                 stockAt = i;
         }
     }
+    // a card with no .rfm1 to go with it is nothing to show
+    out.erase (std::remove_if (out.begin(), out.end(), [] (const Entry& e) { return e.rfm1 && ! e.downloadable(); }), out.end());
     return out;
 }
 
@@ -408,6 +602,8 @@ void CloudCatalog::applyHub (std::vector<Entry>& entries, const HubIndex& index)
             byRepo.emplace (r, id);
     for (auto& e : entries)
     {
+        if (e.rfm1)
+            continue;
         if (e.hub.isEmpty())
             if (const auto h = byRepo.find (repoKey (e.repo)); h != byRepo.end() && repoKey (e.repo).isNotEmpty())
                 e.hub = h->second;
@@ -738,7 +934,7 @@ void CloudCatalog::loadCache()
         parseHub (hubCache().loadFileAsString(), hubSource, hubIndex, error);
     for (size_t i = 0; i < sources.size(); ++i)
         if (cacheOf (i).existsAsFile())
-            parse (cacheOf (i).loadFileAsString(), lists[i], error);
+            parse (cacheOf (i).loadFileAsString(), lists[i], error, sources[i]);
     remerge (hubIndex);
     mergePersistedFailures();
     if (! list.empty())
@@ -906,9 +1102,9 @@ juce::String CloudCatalog::fetchPackage (const Entry& e, Got& got) const
             why.add (error);
             return false;
         }
-        if (packageDigest (bytes).isEmpty())
+        if (const auto problem = packageProblem (e, bytes, hostOf (juce::URL (url))); problem.isNotEmpty())
         {
-            why.add ("What " + hostOf (juce::URL (url)) + " sent is not an FM-1 firmware package");
+            why.add (problem);
             return false;
         }
         got.bytes = std::move (bytes);
@@ -1119,7 +1315,7 @@ void CloudCatalog::takeLists (const std::vector<Fetched>& got, const HubIndex* h
             continue;
         std::vector<Entry> parsed;
         juce::String error;
-        if (! parse (got[i].json, parsed, error))
+        if (! parse (got[i].json, parsed, error, sources[i]))
         {
             if (i == 0)
                 fetchError = error;
@@ -1172,7 +1368,9 @@ void CloudCatalog::rebuildNames()
             entryByHub.emplace (list[i].hub, i);
         if (const auto d = digestOf (list[i]); d.isNotEmpty())
             refBySha.emplace (d, "list:" + list[i].id);
-        nameRefs.emplace (FirmwareLibrary::normalise (list[i].name), "list:" + list[i].id);
+        // (an .rfm1's name is a name for .rfm1s alone: a .fwsc of that name is not its)
+        nameRefs.emplace (juce::String (list[i].rfm1 ? kRfm1NameKey : "") + FirmwareLibrary::normalise (list[i].name),
+                          "list:" + list[i].id);
     }
     for (const auto& [id, p] : hubIndex)
     {
@@ -1181,6 +1379,7 @@ void CloudCatalog::rebuildNames()
         nameRefs.emplace (FirmwareLibrary::normalise (p.name), "hub:" + id);
     }
     nameRefs.erase (juce::String());
+    nameRefs.erase (juce::String (kRfm1NameKey));
 }
 
 FirmwareLibrary::Listing CloudCatalog::listingOf (const Entry& e) const
@@ -1252,10 +1451,10 @@ FirmwareLibrary::Listing CloudCatalog::describe (const FirmwareLibrary::Item& it
     words.removeEmptyStrings();
     for (int n = words.size(); n > 0; --n)
     {
-        const auto key = FirmwareLibrary::normalise (words.joinIntoString ("", 0, n));
-        if (key.length() < 3)
+        const auto name = FirmwareLibrary::normalise (words.joinIntoString ("", 0, n));
+        if (name.length() < 3)
             break;
-        const auto ref = nameRefs.find (key);
+        const auto ref = nameRefs.find (juce::String (it.isRfm1() ? kRfm1NameKey : "") + name);
         if (ref == nameRefs.end())
             continue;
         FirmwareLibrary::Listing l;
