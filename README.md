@@ -264,4 +264,5 @@ M-VAVE; this project isn't affiliated with or endorsed by M-VAVE.
   [fm1-emu](https://github.com/joakimeriksson/fm1-emu), which does all the actual emulation, and
   the community reverse engineering it builds on (see its
   [credits](https://github.com/joakimeriksson/fm1-emu#credits)).
+- [Michael P Jones/Quixotic7] (https://github.com/Quixotic7) for [RemoteFM1] (https://remotefm1.com/) support to use your real FM-1 as a control surface. 
 - Every firmware author who publishes their work.
