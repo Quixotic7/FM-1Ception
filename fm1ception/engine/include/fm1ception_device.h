@@ -39,8 +39,22 @@ bool fm1d_mirror_start (const char* port, void* user,
                         void (*on_preset) (void* user, const char* utf8));
 void fm1d_mirror_stop (void);
 
-/** Bridge home: push the selected engine's RGB565 LCD (240×240) to the panel. */
-void fm1d_screen_bind (const char* port);
+/** Selected emulator firmware state for panel arbitration. */
+enum Fm1dGuestMode
+{
+    FM1D_GUEST_NONE  = 0, /** No firmware loaded in the focused engine. */
+    FM1D_GUEST_OTHER = 1, /** A non-SHRUB firmware is loaded. */
+    FM1D_GUEST_SHRUB = 2  /** SHRUB is loaded. */
+};
+
+/** Bridge home, or a unit borrowed as a panel. `isBridge` 1: FM-1_902. */
+void fm1d_screen_bind (const char* port, int isBridge);
+/** Notify the screen hub of the focused engine's Fm1dGuestMode. */
+void fm1d_screen_guest_mode (int mode);
+/** Legacy wrapper: 1 -> FM1D_GUEST_SHRUB, 0 -> FM1D_GUEST_OTHER. */
+void fm1d_screen_guest_shrub (int on);
+/** Ception ABORT on this port, wait for the port to close, then drop it. */
+void fm1d_screen_abort (const char* port);
 void fm1d_screen_frame (const uint16_t* rgb565, uint32_t w, uint32_t h);
 /** Sim LED fractions (41). Null or n 0 turns the hardware LEDs off. */
 void fm1d_screen_leds (const float* fractions, uint32_t n);

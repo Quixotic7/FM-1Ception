@@ -1,0 +1,913 @@
+
+Allocating common symbols
+Common symbol       size              file
+
+g_boot              0xc               /bridge/build/fw/platform/boot.o
+g_core1_fault       0x4               /bridge/build/fw/platform/fault.o
+g_ticks_ms          0x4               /bridge/build/fw/platform/timer.o
+
+Discarded input sections
+
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/start.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/boot.o
+ .text.stack_unused
+                0x0000000000000000       0x3c /bridge/build/fw/platform/boot.o
+ .text.irq_disable_global
+                0x0000000000000000       0x10 /bridge/build/fw/platform/boot.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/core.o
+ .text.core1_off
+                0x0000000000000000       0x14 /bridge/build/fw/platform/core.o
+ .text.fail     0x0000000000000000       0x18 /bridge/build/fw/platform/core.o
+ .text.core1_post
+                0x0000000000000000       0x40 /bridge/build/fw/platform/core.o
+ .text.core1_wait
+                0x0000000000000000       0x58 /bridge/build/fw/platform/core.o
+ .text.core1_stats
+                0x0000000000000000       0x5c /bridge/build/fw/platform/core.o
+ .text.core_counters_on
+                0x0000000000000000       0x2e /bridge/build/fw/platform/core.o
+ .text.core_counters
+                0x0000000000000000       0x18 /bridge/build/fw/platform/core.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/p33.o
+ .text.supply_radio
+                0x0000000000000000       0xaa /bridge/build/fw/platform/p33.o
+ .text.wdt_stop
+                0x0000000000000000        0xe /bridge/build/fw/platform/p33.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/timer.o
+ .text.clock_ask
+                0x0000000000000000       0x30 /bridge/build/fw/platform/timer.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/fault.o
+ .text.fault_restarted
+                0x0000000000000000       0x2c /bridge/build/fw/platform/fault.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/platform/libc.o
+ .text.memcpy   0x0000000000000000       0x42 /bridge/build/fw/platform/libc.o
+ .text.memmove  0x0000000000000000       0x22 /bridge/build/fw/platform/libc.o
+ .text.__udivdi3
+                0x0000000000000000       0x5e /bridge/build/fw/platform/libc.o
+ .text.__umoddi3
+                0x0000000000000000       0x28 /bridge/build/fw/platform/libc.o
+ .text.__divdi3
+                0x0000000000000000       0x4e /bridge/build/fw/platform/libc.o
+ .text.__moddi3
+                0x0000000000000000       0x28 /bridge/build/fw/platform/libc.o
+ .text.memcmp   0x0000000000000000       0x1e /bridge/build/fw/platform/libc.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/lcd.o
+ .text.lcd_busy
+                0x0000000000000000       0x3a /bridge/build/fw/drivers/lcd.o
+ .text.lcd_poll
+                0x0000000000000000       0x86 /bridge/build/fw/drivers/lcd.o
+ .text.lcd_effect
+                0x0000000000000000       0xac /bridge/build/fw/drivers/lcd.o
+ .text.lcd_command
+                0x0000000000000000       0x3c /bridge/build/fw/drivers/lcd.o
+ .text.lcd_timeouts
+                0x0000000000000000        0xa /bridge/build/fw/drivers/lcd.o
+ .data.s_band   0x0000000000000000        0x4 /bridge/build/fw/drivers/lcd.o
+ .bss.lcd_command.s_params
+                0x0000000000000000       0x10 /bridge/build/fw/drivers/lcd.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/controls.o
+ .text.controls_encoder_skips
+                0x0000000000000000        0xa /bridge/build/fw/drivers/controls.o
+ .text.remote_push
+                0x0000000000000000       0x34 /bridge/build/fw/drivers/controls.o
+ .text.controls_remote_button
+                0x0000000000000000       0x4a /bridge/build/fw/drivers/controls.o
+ .text.controls_remote_encoder
+                0x0000000000000000       0x30 /bridge/build/fw/drivers/controls.o
+ .text.controls_remote_master
+                0x0000000000000000       0x28 /bridge/build/fw/drivers/controls.o
+ .text.controls_remote_master_turn
+                0x0000000000000000       0x2c /bridge/build/fw/drivers/controls.o
+ .text.controls_remote_release
+                0x0000000000000000       0x2e /bridge/build/fw/drivers/controls.o
+ .text.controls_dropped
+                0x0000000000000000        0xa /bridge/build/fw/drivers/controls.o
+ .text.controls_raw
+                0x0000000000000000       0x1a /bridge/build/fw/drivers/controls.o
+ .text.controls_battery_poll
+                0x0000000000000000       0x46 /bridge/build/fw/drivers/controls.o
+ .bss.controls_battery_poll.q5
+                0x0000000000000000        0x4 /bridge/build/fw/drivers/controls.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/audio.o
+ .text.audio_set_render
+                0x0000000000000000        0xa /bridge/build/fw/drivers/audio.o
+ .text.audio_set_block_hook
+                0x0000000000000000        0xa /bridge/build/fw/drivers/audio.o
+ .text.audio_blocks
+                0x0000000000000000        0xa /bridge/build/fw/drivers/audio.o
+ .text.audio_recent
+                0x0000000000000000        0xa /bridge/build/fw/drivers/audio.o
+ .text.audio_stats
+                0x0000000000000000       0x18 /bridge/build/fw/drivers/audio.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/usb.o
+ .text.usb_poll_audio
+                0x0000000000000000       0xc6 /bridge/build/fw/drivers/usb.o
+ .text.usb_alive
+                0x0000000000000000        0xa /bridge/build/fw/drivers/usb.o
+ .text.usb_host
+                0x0000000000000000       0x24 /bridge/build/fw/drivers/usb.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_note_waiting
+                0x0000000000000000       0x56 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_usb_events
+                0x0000000000000000        0xc /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_ble_packet
+                0x0000000000000000       0x66 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_diag
+                0x0000000000000000       0x48 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_rx_bytes
+                0x0000000000000000        0xc /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_note_events
+                0x0000000000000000        0xc /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_keys_mask
+                0x0000000000000000        0xc /bridge/build/fw/drivers/midi_in.o
+ .bss.midi_in_diag.s_usbSeen
+                0x0000000000000000        0x4 /bridge/build/fw/drivers/midi_in.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/midi_out.o
+ .text.midi_out_session
+                0x0000000000000000        0xa /bridge/build/fw/drivers/midi_out.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/drivers/flash.o
+ .text.flash_read_paced
+                0x0000000000000000       0x4e /bridge/build/fw/drivers/flash.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/update/upd.o
+ .text.upd_key_from_blob
+                0x0000000000000000       0x6e /bridge/build/fw/update/upd.o
+ .text.upd_record_valid
+                0x0000000000000000       0x3a /bridge/build/fw/update/upd.o
+ .text.record_at
+                0x0000000000000000       0x2a /bridge/build/fw/update/upd.o
+ .text.upd_clear_records
+                0x0000000000000000       0x50 /bridge/build/fw/update/upd.o
+ .text.device_key
+                0x0000000000000000       0xa8 /bridge/build/fw/update/upd.o
+ .text.upd_app_intact
+                0x0000000000000000       0xf4 /bridge/build/fw/update/upd.o
+ .text.progress
+                0x0000000000000000       0x10 /bridge/build/fw/update/upd.o
+ .text.check_file
+                0x0000000000000000       0xba /bridge/build/fw/update/upd.o
+ .text.upd_loader
+                0x0000000000000000      0x360 /bridge/build/fw/update/upd.o
+ .rodata.upd_clear_records.kZero
+                0x0000000000000000        0x8 /bridge/build/fw/update/upd.o
+ .bss.upd_loader.sector_crc
+                0x0000000000000000      0x142 /bridge/build/fw/update/upd.o
+ .bss.put_sector.now
+                0x0000000000000000     0x1000 /bridge/build/fw/update/upd.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/font.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/recovery.o
+ .text.recovery_early_deaths
+                0x0000000000000000        0xa /bridge/build/fw/app/recovery.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/main.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/bridge_ui.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/bridge_screen.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/remote_fm1.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/ception.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/core1_stub.o
+ .text          0x0000000000000000        0x0 /bridge/build/fw/app/bridge_stubs.o
+ .text.usb_audio_taken
+                0x0000000000000000        0x2 /bridge/build/fw/app/bridge_stubs.o
+ .text.usb_audio_stalled
+                0x0000000000000000        0x2 /bridge/build/fw/app/bridge_stubs.o
+ .text.usb_audio_packet
+                0x0000000000000000        0x4 /bridge/build/fw/app/bridge_stubs.o
+
+Memory Configuration
+
+Name             Origin             Length             Attributes
+xip              0x0000000002000120 0x000000000008dfbc xr
+ramcode          0x0000000001c00000 0x0000000000008000 xrw
+ram              0x0000000001c08000 0x0000000000069400 rw
+stacks           0x0000000001c71400 0x0000000000002400 rw
+rendercode       0x0000000001c73800 0x0000000000008800 xrw
+retained         0x0000000001c7c000 0x0000000000000400 rw
+svcstack         0x0000000001c7c400 0x0000000000003900 rw
+*default*        0x0000000000000000 0xffffffffffffffff
+
+Linker script and memory map
+
+
+.text           0x0000000002000120     0x4718
+ *(.entry)
+ .entry         0x0000000002000120       0x20 /bridge/build/fw/platform/start.o
+                0x0000000002000120                _start
+ *(.text .text.*)
+ .text.core1_entry
+                0x0000000002000140       0x2e /bridge/build/fw/platform/start.o
+                0x0000000002000140                core1_entry
+ *fill*         0x000000000200016e        0x2 
+ .text.exception_entry
+                0x0000000002000170        0xe /bridge/build/fw/platform/start.o
+                0x0000000002000170                exception_entry
+ *fill*         0x000000000200017e        0x2 
+ .text.unexpected_entry
+                0x0000000002000180        0xe /bridge/build/fw/platform/start.o
+                0x0000000002000180                unexpected_entry
+ *fill*         0x000000000200018e        0x2 
+ .text.tick_entry
+                0x0000000002000190       0x10 /bridge/build/fw/platform/start.o
+                0x0000000002000190                tick_entry
+ .text.audio_entry
+                0x00000000020001a0       0x10 /bridge/build/fw/platform/start.o
+                0x00000000020001a0                audio_entry
+ .text.midi_uart_entry
+                0x00000000020001b0       0x10 /bridge/build/fw/platform/start.o
+                0x00000000020001b0                midi_uart_entry
+ .text.irq_install
+                0x00000000020001c0       0x3e /bridge/build/fw/platform/boot.o
+                0x00000000020001c0                irq_install
+ .text.irq_enable_global
+                0x00000000020001fe       0x10 /bridge/build/fw/platform/boot.o
+                0x00000000020001fe                irq_enable_global
+ .text.copy_words
+                0x000000000200020e        0xc /bridge/build/fw/platform/boot.o
+ .text.zero_words
+                0x000000000200021a        0xc /bridge/build/fw/platform/boot.o
+ .text.boot_main
+                0x0000000002000226      0x198 /bridge/build/fw/platform/boot.o
+                0x0000000002000226                boot_main
+ .text.hold     0x00000000020003be       0x68 /bridge/build/fw/platform/core.o
+ .text.core1_hold
+                0x0000000002000426       0x1e /bridge/build/fw/platform/core.o
+                0x0000000002000426                core1_hold
+ .text.core1_start
+                0x0000000002000444      0x152 /bridge/build/fw/platform/core.o
+                0x0000000002000444                core1_start
+ .text.reset_chip
+                0x0000000002000596       0x18 /bridge/build/fw/platform/core.o
+                0x0000000002000596                reset_chip
+ .text.csync    0x00000000020005ae        0x4 /bridge/build/fw/platform/core.o
+ .text.enter_uboot
+                0x00000000020005b2       0x4c /bridge/build/fw/platform/core.o
+                0x00000000020005b2                enter_uboot
+ .text.reset_core
+                0x00000000020005fe       0x16 /bridge/build/fw/platform/core.o
+                0x00000000020005fe                reset_core
+ .text.enter_update
+                0x0000000002000614       0x46 /bridge/build/fw/platform/core.o
+                0x0000000002000614                enter_update
+ .text.select   0x000000000200065a       0x24 /bridge/build/fw/platform/p33.o
+ .text.xfer     0x000000000200067e       0x26 /bridge/build/fw/platform/p33.o
+ .text.deselect
+                0x00000000020006a4       0x10 /bridge/build/fw/platform/p33.o
+ .text.p33_read
+                0x00000000020006b4       0x34 /bridge/build/fw/platform/p33.o
+                0x00000000020006b4                p33_read
+ .text.op       0x00000000020006e8       0x36 /bridge/build/fw/platform/p33.o
+ .text.p33_write
+                0x000000000200071e        0xe /bridge/build/fw/platform/p33.o
+                0x000000000200071e                p33_write
+ .text.p33_or   0x000000000200072c        0xe /bridge/build/fw/platform/p33.o
+                0x000000000200072c                p33_or
+ .text.p33_and  0x000000000200073a        0xe /bridge/build/fw/platform/p33.o
+                0x000000000200073a                p33_and
+ .text.raise    0x0000000002000748       0x4a /bridge/build/fw/platform/p33.o
+ .text.supply_raise
+                0x0000000002000792       0x1c /bridge/build/fw/platform/p33.o
+                0x0000000002000792                supply_raise
+ .text.supply_vdc14
+                0x00000000020007ae       0x10 /bridge/build/fw/platform/p33.o
+                0x00000000020007ae                supply_vdc14
+ .text.supply_sysvdd
+                0x00000000020007be       0x10 /bridge/build/fw/platform/p33.o
+                0x00000000020007be                supply_sysvdd
+ .text.wdt_arm  0x00000000020007ce       0x34 /bridge/build/fw/platform/p33.o
+                0x00000000020007ce                wdt_arm
+ .text.wdt_feed
+                0x0000000002000802        0xe /bridge/build/fw/platform/p33.o
+                0x0000000002000802                wdt_feed
+ .text.time_init
+                0x0000000002000810       0x20 /bridge/build/fw/platform/timer.o
+                0x0000000002000810                time_init
+ .text.delay_us
+                0x0000000002000830       0x16 /bridge/build/fw/platform/timer.o
+                0x0000000002000830                delay_us
+ .text.clock_is_stock
+                0x0000000002000846       0x3a /bridge/build/fw/platform/timer.o
+ .text.clock_stock
+                0x0000000002000880       0x28 /bridge/build/fw/platform/timer.o
+                0x0000000002000880                clock_stock
+ .text.clock_mhz
+                0x00000000020008a8       0x4a /bridge/build/fw/platform/timer.o
+                0x00000000020008a8                clock_mhz
+ .text.clock_boot
+                0x00000000020008f2       0x86 /bridge/build/fw/platform/timer.o
+                0x00000000020008f2                clock_boot
+ .text.clock_restore
+                0x0000000002000978       0x18 /bridge/build/fw/platform/timer.o
+                0x0000000002000978                clock_restore
+ .text.tick_irq
+                0x0000000002000990       0x32 /bridge/build/fw/platform/timer.o
+                0x0000000002000990                tick_irq
+ .text.tick_start
+                0x00000000020009c2       0x34 /bridge/build/fw/platform/timer.o
+                0x00000000020009c2                tick_start
+ .text.fault_set_hook
+                0x00000000020009f6        0xa /bridge/build/fw/platform/fault.o
+                0x00000000020009f6                fault_set_hook
+ .text.fault    0x0000000002000a00       0xcc /bridge/build/fw/platform/fault.o
+ .text.fault_exception
+                0x0000000002000acc        0xc /bridge/build/fw/platform/fault.o
+                0x0000000002000acc                fault_exception
+ .text.fault_unexpected
+                0x0000000002000ad8        0xc /bridge/build/fw/platform/fault.o
+                0x0000000002000ad8                fault_unexpected
+ .text.memset   0x0000000002000ae4       0x46 /bridge/build/fw/platform/libc.o
+                0x0000000002000ae4                memset
+ .text.wait_pending
+                0x0000000002000b2a       0x2e /bridge/build/fw/drivers/lcd.o
+ .text.stop     0x0000000002000b58       0x3c /bridge/build/fw/drivers/lcd.o
+ .text.lcd_wait
+                0x0000000002000b94       0x4a /bridge/build/fw/drivers/lcd.o
+                0x0000000002000b94                lcd_wait
+ .text.command  0x0000000002000bde       0x44 /bridge/build/fw/drivers/lcd.o
+ .text.data     0x0000000002000c22       0x46 /bridge/build/fw/drivers/lcd.o
+ .text.window   0x0000000002000c68       0x62 /bridge/build/fw/drivers/lcd.o
+ .text.fill     0x0000000002000cca       0x78 /bridge/build/fw/drivers/lcd.o
+ .text.lcd_fill
+                0x0000000002000d42       0x32 /bridge/build/fw/drivers/lcd.o
+                0x0000000002000d42                lcd_fill
+ .text.lcd_blit
+                0x0000000002000d74       0x3e /bridge/build/fw/drivers/lcd.o
+                0x0000000002000d74                lcd_blit
+ .text.delay_ms
+                0x0000000002000db2        0xe /bridge/build/fw/drivers/lcd.o
+ .text.command1
+                0x0000000002000dc0       0x22 /bridge/build/fw/drivers/lcd.o
+ .text.modes    0x0000000002000de2       0x32 /bridge/build/fw/drivers/lcd.o
+ .text.lcd_init
+                0x0000000002000e14       0xae /bridge/build/fw/drivers/lcd.o
+                0x0000000002000e14                lcd_init
+ .text.lcd_ready
+                0x0000000002000ec2        0xc /bridge/build/fw/drivers/lcd.o
+                0x0000000002000ec2                lcd_ready
+ .text.controls_next
+                0x0000000002000ece       0x78 /bridge/build/fw/drivers/controls.o
+                0x0000000002000ece                controls_next
+ .text.column_word
+                0x0000000002000f46       0x1a /bridge/build/fw/drivers/controls.o
+ .text.pa_set   0x0000000002000f60       0x1a /bridge/build/fw/drivers/controls.o
+ .text.latch_word
+                0x0000000002000f7a       0x60 /bridge/build/fw/drivers/controls.o
+ .text.push     0x0000000002000fda       0x36 /bridge/build/fw/drivers/controls.o
+ .text.leds_clear
+                0x0000000002001010       0x2e /bridge/build/fw/drivers/controls.o
+ .text.controls_scan
+                0x000000000200103e      0x33c /bridge/build/fw/drivers/controls.o
+                0x000000000200103e                controls_scan
+ .text.controls_key_glow
+                0x000000000200137a       0x76 /bridge/build/fw/drivers/controls.o
+                0x000000000200137a                controls_key_glow
+ .text.adc_read
+                0x00000000020013f0       0x54 /bridge/build/fw/drivers/controls.o
+ .text.controls_init
+                0x0000000002001444      0x14a /bridge/build/fw/drivers/controls.o
+                0x0000000002001444                controls_init
+ .text.controls_keys
+                0x000000000200158e        0xa /bridge/build/fw/drivers/controls.o
+                0x000000000200158e                controls_keys
+ .text.controls_buttons
+                0x0000000002001598       0x10 /bridge/build/fw/drivers/controls.o
+                0x0000000002001598                controls_buttons
+ .text.set_led  0x00000000020015a8       0x26 /bridge/build/fw/drivers/controls.o
+ .text.controls_key_led
+                0x00000000020015ce       0x1a /bridge/build/fw/drivers/controls.o
+                0x00000000020015ce                controls_key_led
+ .text.controls_button_led
+                0x00000000020015e8       0x1a /bridge/build/fw/drivers/controls.o
+                0x00000000020015e8                controls_button_led
+ .text.controls_play_green
+                0x0000000002001602        0xe /bridge/build/fw/drivers/controls.o
+                0x0000000002001602                controls_play_green
+ .text.controls_master_poll
+                0x0000000002001610       0x54 /bridge/build/fw/drivers/controls.o
+                0x0000000002001610                controls_master_poll
+ .text.delay_ms
+                0x0000000002001664        0xe /bridge/build/fw/drivers/audio.o
+ .text.audio_connect
+                0x0000000002001672       0x2c /bridge/build/fw/drivers/audio.o
+                0x0000000002001672                audio_connect
+ .text.audio_irq
+                0x000000000200169e       0xea /bridge/build/fw/drivers/audio.o
+                0x000000000200169e                audio_irq
+ .text.pc_out   0x0000000002001788       0x30 /bridge/build/fw/drivers/audio.o
+ .text.audio_start
+                0x00000000020017b8       0xf2 /bridge/build/fw/drivers/audio.o
+                0x00000000020017b8                audio_start
+ .text.audio_stop
+                0x00000000020018aa       0x22 /bridge/build/fw/drivers/audio.o
+                0x00000000020018aa                audio_stop
+ .text.audio_pause
+                0x00000000020018cc       0x4c /bridge/build/fw/drivers/audio.o
+                0x00000000020018cc                audio_pause
+ .text.audio_resume
+                0x0000000002001918        0xc /bridge/build/fw/drivers/audio.o
+                0x0000000002001918                audio_resume
+ .text.tx_idle  0x0000000002001924       0x1e /bridge/build/fw/drivers/usb.o
+ .text.usb_detach
+                0x0000000002001942       0x2e /bridge/build/fw/drivers/usb.o
+ .text.usb_stop
+                0x0000000002001970       0x14 /bridge/build/fw/drivers/usb.o
+                0x0000000002001970                usb_stop
+ .text.sie_write_data
+                0x0000000002001984       0x22 /bridge/build/fw/drivers/usb.o
+ .text.ep_select
+                0x00000000020019a6        0xe /bridge/build/fw/drivers/usb.o
+ .text.settled  0x00000000020019b4       0x20 /bridge/build/fw/drivers/usb.o
+ .text.sie_read
+                0x00000000020019d4       0x2c /bridge/build/fw/drivers/usb.o
+ .text.arm      0x0000000002001a00       0x12 /bridge/build/fw/drivers/usb.o
+ .text.usb_init
+                0x0000000002001a12       0x12 /bridge/build/fw/drivers/usb.o
+                0x0000000002001a12                usb_init
+ .text.usb_service
+                0x0000000002001a24      0x11c /bridge/build/fw/drivers/usb.o
+                0x0000000002001a24                usb_service
+ .text.usb_configured
+                0x0000000002001b40        0xa /bridge/build/fw/drivers/usb.o
+                0x0000000002001b40                usb_configured
+ .text.ep0_load
+                0x0000000002001b4a       0x6e /bridge/build/fw/drivers/usb.o
+ .text.ep0_stall
+                0x0000000002001bb8       0x16 /bridge/build/fw/drivers/usb.o
+ .text.ep0_reply
+                0x0000000002001bce       0x34 /bridge/build/fw/drivers/usb.o
+ .text.ep_init  0x0000000002001c02       0x4a /bridge/build/fw/drivers/usb.o
+ .text.usb_poll
+                0x0000000002001c4c      0x51a /bridge/build/fw/drivers/usb.o
+                0x0000000002001c4c                usb_poll
+ .text.midi_in_set_sysex
+                0x0000000002002166        0xa /bridge/build/fw/drivers/midi_in.o
+                0x0000000002002166                midi_in_set_sysex
+ .text.midi_in_usb_sysex_buffer
+                0x0000000002002170       0x24 /bridge/build/fw/drivers/midi_in.o
+                0x0000000002002170                midi_in_usb_sysex_buffer
+ .text.midi_uart_irq
+                0x0000000002002194       0x10 /bridge/build/fw/drivers/midi_in.o
+                0x0000000002002194                midi_uart_irq
+ .text.midi_in_init
+                0x00000000020021a4       0xaa /bridge/build/fw/drivers/midi_in.o
+                0x00000000020021a4                midi_in_init
+ .text.sysex_byte
+                0x000000000200224e       0x1a /bridge/build/fw/drivers/midi_in.o
+ .text.data_len
+                0x0000000002002268       0x12 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_key
+                0x000000000200227a       0x28 /bridge/build/fw/drivers/midi_in.o
+ .text.message  0x00000000020022a2       0x5c /bridge/build/fw/drivers/midi_in.o
+ .text.feed     0x00000000020022fe       0xe6 /bridge/build/fw/drivers/midi_in.o
+ .text.midi_in_poll
+                0x00000000020023e4       0xbc /bridge/build/fw/drivers/midi_in.o
+                0x00000000020023e4                midi_in_poll
+ .text.midi_in_usb_room
+                0x00000000020024a0       0x16 /bridge/build/fw/drivers/midi_in.o
+                0x00000000020024a0                midi_in_usb_room
+ .text.midi_in_usb_packet
+                0x00000000020024b6       0x94 /bridge/build/fw/drivers/midi_in.o
+                0x00000000020024b6                midi_in_usb_packet
+ .text.midi_out_send
+                0x000000000200254a       0x52 /bridge/build/fw/drivers/midi_out.o
+                0x000000000200254a                midi_out_send
+ .text.midi_out_room
+                0x000000000200259c       0x1a /bridge/build/fw/drivers/midi_out.o
+                0x000000000200259c                midi_out_room
+ .text.midi_out_open
+                0x00000000020025b6       0x1c /bridge/build/fw/drivers/midi_out.o
+                0x00000000020025b6                midi_out_open
+ .text.at       0x00000000020025d2       0x12 /bridge/build/fw/drivers/midi_out.o
+ .text.midi_out_events
+                0x00000000020025e4       0xe8 /bridge/build/fw/drivers/midi_out.o
+                0x00000000020025e4                midi_out_events
+ .text.flash_init
+                0x00000000020026cc       0x52 /bridge/build/fw/drivers/flash.o
+                0x00000000020026cc                flash_init
+ .text.within   0x000000000200271e       0x1c /bridge/build/fw/drivers/flash.o
+ .text.allowed  0x000000000200273a       0x50 /bridge/build/fw/drivers/flash.o
+ .text.flash_read
+                0x000000000200278a       0x7a /bridge/build/fw/drivers/flash.o
+                0x000000000200278a                flash_read
+ .text.flash_set_quiet
+                0x0000000002002804        0xa /bridge/build/fw/drivers/flash.o
+                0x0000000002002804                flash_set_quiet
+ .text.flash_set_pace
+                0x000000000200280e        0xa /bridge/build/fw/drivers/flash.o
+                0x000000000200280e                flash_set_pace
+ .text.flash_erase
+                0x0000000002002818       0x50 /bridge/build/fw/drivers/flash.o
+                0x0000000002002818                flash_erase
+ .text.flash_program
+                0x0000000002002868       0xa0 /bridge/build/fw/drivers/flash.o
+                0x0000000002002868                flash_program
+ .text.upd_crc16
+                0x0000000002002908       0x38 /bridge/build/fw/update/upd.o
+                0x0000000002002908                upd_crc16
+ .text.upd_pack7
+                0x0000000002002940       0x3e /bridge/build/fw/update/upd.o
+                0x0000000002002940                upd_pack7
+ .text.upd_unpack7
+                0x000000000200297e       0x2e /bridge/build/fw/update/upd.o
+                0x000000000200297e                upd_unpack7
+ .text.upd_frame
+                0x00000000020029ac       0x50 /bridge/build/fw/update/upd.o
+                0x00000000020029ac                upd_frame
+ .text.short_cmd
+                0x00000000020029fc       0x32 /bridge/build/fw/update/upd.o
+ .text.upd_is_upgrade
+                0x0000000002002a2e        0xc /bridge/build/fw/update/upd.o
+                0x0000000002002a2e                upd_is_upgrade
+ .text.upd_is_uboot
+                0x0000000002002a3a        0xc /bridge/build/fw/update/upd.o
+                0x0000000002002a3a                upd_is_uboot
+ .text.decode   0x0000000002002a46       0x40 /bridge/build/fw/update/upd.o
+ .text.upd_handshake
+                0x0000000002002a86       0x54 /bridge/build/fw/update/upd.o
+                0x0000000002002a86                upd_handshake
+ .text.fetch    0x0000000002002ada      0x150 /bridge/build/fw/update/upd.o
+ .text.keystream_xor
+                0x0000000002002c2a       0x26 /bridge/build/fw/update/upd.o
+ .text.u16le    0x0000000002002c50        0xa /bridge/build/fw/update/upd.o
+ .text.u32le    0x0000000002002c5a       0x18 /bridge/build/fw/update/upd.o
+ .text.read_ufw
+                0x0000000002002c72      0x172 /bridge/build/fw/update/upd.o
+ .text.entry_ok
+                0x0000000002002de4       0x26 /bridge/build/fw/update/upd.o
+ .text.confirm  0x0000000002002e0a       0x54 /bridge/build/fw/update/upd.o
+ .text.upd_stage
+                0x0000000002002e5e      0x330 /bridge/build/fw/update/upd.o
+                0x0000000002002e5e                upd_stage
+ .text.font_glyph
+                0x000000000200318e       0x28 /bridge/build/fw/app/font.o
+                0x000000000200318e                font_glyph
+ .text.font_width
+                0x00000000020031b6       0x18 /bridge/build/fw/app/font.o
+                0x00000000020031b6                font_width
+ .text.text     0x00000000020031ce       0x7c /bridge/build/fw/app/recovery.o
+ .text.screen   0x000000000200324a       0x70 /bridge/build/fw/app/recovery.o
+ .text.recovery_message
+                0x00000000020032ba        0xa /bridge/build/fw/app/recovery.o
+                0x00000000020032ba                recovery_message
+ .text.recovery_enter
+                0x00000000020032c4       0x3c /bridge/build/fw/app/recovery.o
+                0x00000000020032c4                recovery_enter
+ .text.both_octaves
+                0x0000000002003300       0x2a /bridge/build/fw/app/recovery.o
+ .text.check_of
+                0x000000000200332a       0x14 /bridge/build/fw/app/recovery.o
+ .text.save     0x000000000200333e       0x1a /bridge/build/fw/app/recovery.o
+ .text.recovery_boot
+                0x0000000002003358       0xe8 /bridge/build/fw/app/recovery.o
+                0x0000000002003358                recovery_boot
+ .text.recovery_stage
+                0x0000000002003440       0x12 /bridge/build/fw/app/recovery.o
+                0x0000000002003440                recovery_stage
+ .text.recovery_poll
+                0x0000000002003452       0x26 /bridge/build/fw/app/recovery.o
+                0x0000000002003452                recovery_poll
+ .text.recovery_sysex
+                0x0000000002003478       0x30 /bridge/build/fw/app/recovery.o
+                0x0000000002003478                recovery_sysex
+ .text.panel_send
+                0x00000000020034a8       0x52 /bridge/build/fw/app/main.o
+ .text.app_main
+                0x00000000020034fa      0x2f2 /bridge/build/fw/app/main.o
+                0x00000000020034fa                app_main
+ .text.show_fault
+                0x00000000020037ec       0x22 /bridge/build/fw/app/main.o
+ .text.silent_render
+                0x000000000200380e        0xe /bridge/build/fw/app/main.o
+ .text.tick     0x000000000200381c       0x2e /bridge/build/fw/app/main.o
+ .text.on_sysex
+                0x000000000200384a      0x112 /bridge/build/fw/app/main.o
+ .text.install_capture
+                0x000000000200395c       0x28 /bridge/build/fw/app/main.o
+ .text.install_now
+                0x0000000002003984       0x32 /bridge/build/fw/app/main.o
+ .text.install_idle
+                0x00000000020039b6       0x10 /bridge/build/fw/app/main.o
+ .text.install_recv
+                0x00000000020039c6       0x5a /bridge/build/fw/app/main.o
+ .text.text     0x0000000002003a20       0x7c /bridge/build/fw/app/bridge_ui.o
+ .text.bridge_ui_home
+                0x0000000002003a9c       0x98 /bridge/build/fw/app/bridge_ui.o
+                0x0000000002003a9c                bridge_ui_home
+ .text.bridge_ui_status
+                0x0000000002003b34       0x20 /bridge/build/fw/app/bridge_ui.o
+                0x0000000002003b34                bridge_ui_status
+ .text.bridge_screen_active
+                0x0000000002003b54        0xa /bridge/build/fw/app/bridge_screen.o
+                0x0000000002003b54                bridge_screen_active
+ .text.bridge_screen_sysex
+                0x0000000002003b5e       0xd4 /bridge/build/fw/app/bridge_screen.o
+                0x0000000002003b5e                bridge_screen_sysex
+ .text.send_cmd
+                0x0000000002003c32       0xb2 /bridge/build/fw/app/remote_fm1.o
+ .text.note     0x0000000002003ce4       0x2e /bridge/build/fw/app/remote_fm1.o
+ .text.remote_fm1_master
+                0x0000000002003d12       0x66 /bridge/build/fw/app/remote_fm1.o
+                0x0000000002003d12                remote_fm1_master
+ .text.put16    0x0000000002003d78        0x8 /bridge/build/fw/app/remote_fm1.o
+ .text.panel_r  0x0000000002003d80       0xba /bridge/build/fw/app/remote_fm1.o
+ .text.cell_on  0x0000000002003e3a       0x12 /bridge/build/fw/app/remote_fm1.o
+ .text.be16     0x0000000002003e4c        0xc /bridge/build/fw/app/remote_fm1.o
+ .text.dirty    0x0000000002003e58       0x46 /bridge/build/fw/app/remote_fm1.o
+ .text.put_px   0x0000000002003e9e       0x20 /bridge/build/fw/app/remote_fm1.o
+ .text.push     0x0000000002003ebe       0x6c /bridge/build/fw/app/remote_fm1.o
+ .text.remote_fm1_sysex
+                0x0000000002003f2a      0x750 /bridge/build/fw/app/remote_fm1.o
+                0x0000000002003f2a                remote_fm1_sysex
+ .text.remote_fm1_event
+                0x000000000200467a       0xce /bridge/build/fw/app/remote_fm1.o
+                0x000000000200467a                remote_fm1_event
+ .text.remote_fm1_poll
+                0x0000000002004748       0x3c /bridge/build/fw/app/remote_fm1.o
+                0x0000000002004748                remote_fm1_poll
+ .text.remote_fm1_active
+                0x0000000002004784        0xa /bridge/build/fw/app/remote_fm1.o
+                0x0000000002004784                remote_fm1_active
+ .text.remote_fm1_bind_sysex
+                0x000000000200478e       0x14 /bridge/build/fw/app/remote_fm1.o
+                0x000000000200478e                remote_fm1_bind_sysex
+ .text.ception_sysex
+                0x00000000020047a2       0x88 /bridge/build/fw/app/ception.o
+                0x00000000020047a2                ception_sysex
+ .text.usb_audio_stop
+                0x000000000200482a        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x000000000200482a                usb_audio_stop
+ .text.usb_audio_start
+                0x000000000200482c        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x000000000200482c                usb_audio_start
+ .text.midictl_message
+                0x000000000200482e        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x000000000200482e                midictl_message
+ .text.midictl_realtime
+                0x0000000002004830        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x0000000002004830                midictl_realtime
+ .text.midictl_song_position
+                0x0000000002004832        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x0000000002004832                midictl_song_position
+ .text.midictl_clock_at
+                0x0000000002004834        0x2 /bridge/build/fw/app/bridge_stubs.o
+                0x0000000002004834                midictl_clock_at
+                0x0000000002004838                . = ALIGN (0x4)
+ *fill*         0x0000000002004836        0x2 
+
+.rodata         0x0000000002004838      0x588
+ *(.rodata .rodata.*)
+ .rodata.str1.1
+                0x0000000002004838       0x10 /bridge/build/fw/platform/core.o
+ .rodata.kMatrix
+                0x0000000002004848       0x42 /bridge/build/fw/drivers/controls.o
+ .rodata.cst4   0x000000000200488a        0x4 /bridge/build/fw/drivers/controls.o
+ .rodata.kDevice
+                0x000000000200488e       0x12 /bridge/build/fw/drivers/usb.o
+ .rodata.kConfig
+                0x00000000020048a0       0xb2 /bridge/build/fw/drivers/usb.o
+ .rodata.kLang  0x0000000002004952        0x4 /bridge/build/fw/drivers/usb.o
+ .rodata.kMfg   0x0000000002004956        0xc /bridge/build/fw/drivers/usb.o
+ .rodata.kProduct
+                0x0000000002004962       0x18 /bridge/build/fw/drivers/usb.o
+ *fill*         0x000000000200497a        0x2 
+ .rodata..Lswitch.table
+                0x000000000200497c        0xc /bridge/build/fw/drivers/usb.o
+ .rodata..Lswitch.table.1
+                0x0000000002004988        0xc /bridge/build/fw/drivers/usb.o
+ .rodata.cst16  0x0000000002004994       0x10 /bridge/build/fw/drivers/midi_in.o
+ .rodata.cst16  0x00000000020049a4       0x10 /bridge/build/fw/update/upd.o
+ .rodata.str1.1
+                0x00000000020049b4       0x24 /bridge/build/fw/update/upd.o
+ .rodata.str1.1
+                0x00000000020049d8       0x42 /bridge/build/fw/app/font.o
+ .rodata.kGlyphs
+                0x0000000002004a1a      0x1c7 /bridge/build/fw/app/font.o
+ .rodata.str1.1
+                0x0000000002004be1       0x78 /bridge/build/fw/app/recovery.o
+                                         0x86 (size before relaxing)
+ .rodata.recovery_sysex.kSoftKey
+                0x0000000002004c59        0x6 /bridge/build/fw/app/recovery.o
+ .rodata.str1.1
+                0x0000000002004c5f       0x9e /bridge/build/fw/app/main.o
+                                         0xb7 (size before relaxing)
+ .rodata.leds_apply.kBtn
+                0x0000000002004cfd        0xe /bridge/build/fw/app/main.o
+ *fill*         0x0000000002004d0b        0x1 
+ .rodata.install.io
+                0x0000000002004d0c       0x2c /bridge/build/fw/app/main.o
+ .rodata.str1.1
+                0x0000000002004d38       0x28 /bridge/build/fw/app/bridge_ui.o
+                                         0x42 (size before relaxing)
+ .rodata.kBtn   0x0000000002004d60        0xe /bridge/build/fw/app/remote_fm1.o
+ .rodata.kEnc   0x0000000002004d6e        0x7 /bridge/build/fw/app/remote_fm1.o
+ .rodata.str1.1
+                0x0000000002004d75       0x19 /bridge/build/fw/app/remote_fm1.o
+                                         0x22 (size before relaxing)
+ .rodata.kBtnCell
+                0x0000000002004d8e        0xe /bridge/build/fw/app/remote_fm1.o
+ .rodata.kKeyCell
+                0x0000000002004d9c       0x1b /bridge/build/fw/app/remote_fm1.o
+ .rodata.cst4   0x0000000002004db7        0x4 /bridge/build/fw/app/ception.o
+ .rodata.ception_sysex.body
+                0x0000000002004dbb        0x3 /bridge/build/fw/app/ception.o
+ *(.srodata .srodata.*)
+                0x0000000002004dc0                . = ALIGN (0x4)
+ *fill*         0x0000000002004dbe        0x2 
+
+.ramcode        0x0000000001c00000      0x454 load address 0x0000000002004dc0
+                0x0000000001c00000                __ramcode_start = .
+ *(.ramcode .ramcode.*)
+ .ramcode.core1
+                0x0000000001c00000       0xcc /bridge/build/fw/platform/core.o
+                0x0000000001c00000                core1_main
+ .ramcode.clock
+                0x0000000001c000cc       0x86 /bridge/build/fw/platform/timer.o
+ .ramcode.flash
+                0x0000000001c00152      0x300 /bridge/build/fw/drivers/flash.o
+ .ramcode.core1_job
+                0x0000000001c00452        0x2 /bridge/build/fw/app/core1_stub.o
+                0x0000000001c00452                core1_job
+ *(.ram_text .ram_text.*)
+                0x0000000001c00454                . = ALIGN (0x4)
+                0x0000000001c00454                __ramcode_end = .
+                0x0000000002004dc0                __ramcode_load = LOADADDR (.ramcode)
+
+.rambss         0x0000000001c00454        0x0 load address 0x0000000002005214
+ *(.rambss .rambss.*)
+                0x0000000001c00454                . = ALIGN (0x4)
+
+.rendercode     0x0000000001c73800        0x0 load address 0x0000000002005214
+                0x0000000001c73800                __rendercode_start = .
+ *(.rendercode .rendercode.*)
+                0x0000000001c73800                . = ALIGN (0x4)
+                0x0000000001c73800                __rendercode_end = .
+                0x0000000002005214                __rendercode_load = LOADADDR (.rendercode)
+
+.data           0x0000000001c08000       0x20 load address 0x0000000002005214
+                0x0000000001c08000                __data_start = .
+ *(.data .data.*)
+ .data.s_remoteMaster
+                0x0000000001c08000        0x4 /bridge/build/fw/drivers/controls.o
+ .data.s_still  0x0000000001c08004        0x1 /bridge/build/fw/drivers/usb.o
+ *fill*         0x0000000001c08005        0x3 
+ .data.s_id     0x0000000001c08008        0x4 /bridge/build/fw/drivers/flash.o
+ .data.s_erase  0x0000000001c0800c        0x4 /bridge/build/fw/drivers/flash.o
+ .data..L_MergedGlobals
+                0x0000000001c08010        0x8 /bridge/build/fw/drivers/flash.o
+ .data.panel_events.last_master
+                0x0000000001c08018        0x4 /bridge/build/fw/app/main.o
+ .data.s_master
+                0x0000000001c0801c        0x4 /bridge/build/fw/app/remote_fm1.o
+ *(.sdata .sdata.*)
+                0x0000000001c08020                . = ALIGN (0x4)
+                0x0000000001c08020                __data_end = .
+                0x0000000002005214                __data_load = LOADADDR (.data)
+                0x0000000002005234                __image_end = (LOADADDR (.data) + SIZEOF (.data))
+
+.shared         0x0000000001c08020     0x2000 load address 0x0000000002005240
+                0x0000000001c08020                __shared_start = .
+                0x0000000001c08020                __btram_start = .
+ *ble_unit.o(.bss .bss.* .sbss .sbss.* COMMON)
+ *(.btram .btram.*)
+                0x0000000001c08020                . = ALIGN (0x4)
+                0x0000000001c08020                __btram_end = .
+                0x0000000001c0a020                . = MAX (., (__shared_start + 0x2000))
+ *fill*         0x0000000001c08020     0x2000 
+
+.bss            0x0000000001c0a020    0x20dc0 load address 0x0000000002005234
+                0x0000000001c0a020                __bss_start = .
+ *(.bss .bss.*)
+ .bss..L_MergedGlobals
+                0x0000000001c0a020       0x10 /bridge/build/fw/platform/core.o
+ .bss..L_MergedGlobals
+                0x0000000001c0a030        0x8 /bridge/build/fw/platform/timer.o
+ .bss..L_MergedGlobals
+                0x0000000001c0a038        0x8 /bridge/build/fw/platform/fault.o
+ .bss.s_fill    0x0000000001c0a040      0xf00 /bridge/build/fw/drivers/lcd.o
+ .bss.s_param   0x0000000001c0af40        0x1 /bridge/build/fw/drivers/lcd.o
+ *fill*         0x0000000001c0af41        0xf 
+ .bss..L_MergedGlobals
+                0x0000000001c0af50       0x40 /bridge/build/fw/drivers/lcd.o
+ .bss.s_chain   0x0000000001c0af90        0x4 /bridge/build/fw/drivers/controls.o
+ *fill*         0x0000000001c0af94        0xc 
+ .bss..L_MergedGlobals
+                0x0000000001c0afa0      0x1ac /bridge/build/fw/drivers/controls.o
+ *fill*         0x0000000001c0b14c        0x4 
+ .bss..L_MergedGlobals.1
+                0x0000000001c0b150      0x100 /bridge/build/fw/drivers/controls.o
+ .bss.s_buf     0x0000000001c0b250      0x800 /bridge/build/fw/drivers/audio.o
+ .bss..L_MergedGlobals
+                0x0000000001c0ba50       0x30 /bridge/build/fw/drivers/audio.o
+ .bss.s_ep4_tx  0x0000000001c0ba80       0xc4 /bridge/build/fw/drivers/usb.o
+ .bss.s_ep0     0x0000000001c0bb44       0x44 /bridge/build/fw/drivers/usb.o
+ .bss.s_ep1_rx  0x0000000001c0bb88       0x44 /bridge/build/fw/drivers/usb.o
+ .bss.s_ep1_tx  0x0000000001c0bbcc       0x40 /bridge/build/fw/drivers/usb.o
+ *fill*         0x0000000001c0bc0c        0x4 
+ .bss..L_MergedGlobals
+                0x0000000001c0bc10       0x38 /bridge/build/fw/drivers/usb.o
+ .bss.s_sysex   0x0000000001c0bc48        0x4 /bridge/build/fw/drivers/midi_in.o
+ *fill*         0x0000000001c0bc4c       0x14 
+ .bss.s_rx      0x0000000001c0bc60      0x260 /bridge/build/fw/drivers/midi_in.o
+ .bss..L_MergedGlobals
+                0x0000000001c0bec0      0x160 /bridge/build/fw/drivers/midi_in.o
+ .bss.s_queue   0x0000000001c0c020      0x200 /bridge/build/fw/drivers/midi_out.o
+ .bss..L_MergedGlobals
+                0x0000000001c0c220       0x10 /bridge/build/fw/drivers/midi_out.o
+ .bss.s_quiet   0x0000000001c0c230        0x4 /bridge/build/fw/drivers/flash.o
+ *fill*         0x0000000001c0c234        0xc 
+ .bss..L_MergedGlobals.1
+                0x0000000001c0c240      0x114 /bridge/build/fw/drivers/flash.o
+ *fill*         0x0000000001c0c354        0xc 
+ .bss..L_MergedGlobals.2
+                0x0000000001c0c360      0x100 /bridge/build/fw/drivers/flash.o
+ .bss.s_msg     0x0000000001c0c460      0x2e0 /bridge/build/fw/update/upd.o
+ .bss.install.scratch
+                0x0000000001c0c740     0x18a0 /bridge/build/fw/app/main.o
+ .bss..L_MergedGlobals
+                0x0000000001c0dfe0       0x50 /bridge/build/fw/app/main.o
+ .bss..L_MergedGlobals
+                0x0000000001c0e030      0x1e4 /bridge/build/fw/app/bridge_screen.o
+ .bss.s_body    0x0000000001c0e214      0x400 /bridge/build/fw/app/remote_fm1.o
+ .bss.s_sx      0x0000000001c0e614      0x578 /bridge/build/fw/app/remote_fm1.o
+ .bss.s_fb      0x0000000001c0eb8c    0x1c200 /bridge/build/fw/app/remote_fm1.o
+ *fill*         0x0000000001c2ad8c        0x4 
+ .bss..L_MergedGlobals
+                0x0000000001c2ad90       0x3c /bridge/build/fw/app/remote_fm1.o
+ *(.sbss .sbss.*)
+ *(COMMON)
+ COMMON         0x0000000001c2adcc        0xc /bridge/build/fw/platform/boot.o
+                0x0000000001c2adcc                g_boot
+ COMMON         0x0000000001c2add8        0x4 /bridge/build/fw/platform/timer.o
+                0x0000000001c2add8                g_ticks_ms
+ COMMON         0x0000000001c2addc        0x4 /bridge/build/fw/platform/fault.o
+                0x0000000001c2addc                g_core1_fault
+                0x0000000001c2ade0                . = ALIGN (0x4)
+                0x0000000001c2ade0                __bss_end = .
+
+.stacks         0x0000000001c71400     0x2400
+                0x0000000001c71400                __main_guard = .
+                0x0000000001c71500                . = (. + 0x100)
+ *fill*         0x0000000001c71400      0x100 
+                0x0000000001c71500                __main_stack_bottom = .
+                0x0000000000002400                . = 0x2400
+ *fill*         0x0000000001c71500     0x2300 
+                0x0000000001c73800                __main_stack_top = .
+
+.retained       0x0000000001c7c000       0x58
+ *(.retained .retained.*)
+ .retained      0x0000000001c7c000        0x8 /bridge/build/fw/platform/timer.o
+ .retained      0x0000000001c7c008       0x40 /bridge/build/fw/platform/fault.o
+ .retained      0x0000000001c7c048       0x10 /bridge/build/fw/app/recovery.o
+ *(.noinit .noinit.*)
+
+.svcstack       0x0000000001c7c400     0x3900
+                0x0000000001c7c400                __svc_guard = .
+                0x0000000001c7c500                . = (. + 0x100)
+ *fill*         0x0000000001c7c400      0x100 
+                0x0000000001c7c500                __svc_stack_bottom = .
+                0x0000000000002100                . = 0x2100
+ *fill*         0x0000000001c7c500     0x2000 
+                0x0000000001c7e500                __svc_stack_top = .
+                0x0000000001c7e500                __core1_guard = .
+                0x0000000001c7e600                . = (. + 0x100)
+ *fill*         0x0000000001c7e500      0x100 
+                0x0000000001c7e600                __core1_stack_bottom = .
+                0x0000000000003200                . = 0x3200
+ *fill*         0x0000000001c7e600     0x1000 
+                0x0000000001c7f600                __core1_stack_top = .
+                0x0000000000003400                . = 0x3400
+ *fill*         0x0000000001c7f600      0x200 
+                0x0000000001c7f800                __core1_svc_top = .
+ *(.core1mb)
+ .core1mb       0x0000000001c7f800       0x80 /bridge/build/fw/platform/core.o
+                0x0000000000003900                . = 0x3900
+ *fill*         0x0000000001c7f880      0x480 
+
+/DISCARD/
+ *(.comment)
+ *(.note .note.*)
+ *(.eh_frame .eh_frame_hdr)
+ *(.ARM.exidx*)
+                0x0000000000000001                ASSERT ((__image_end <= 0x208e0dc), the app does not fit its slot)
+LOAD /bridge/build/fw/platform/start.o
+LOAD /bridge/build/fw/platform/boot.o
+LOAD /bridge/build/fw/platform/core.o
+LOAD /bridge/build/fw/platform/p33.o
+LOAD /bridge/build/fw/platform/timer.o
+LOAD /bridge/build/fw/platform/fault.o
+LOAD /bridge/build/fw/platform/libc.o
+LOAD /bridge/build/fw/drivers/lcd.o
+LOAD /bridge/build/fw/drivers/controls.o
+LOAD /bridge/build/fw/drivers/audio.o
+LOAD /bridge/build/fw/drivers/usb.o
+LOAD /bridge/build/fw/drivers/midi_in.o
+LOAD /bridge/build/fw/drivers/midi_out.o
+LOAD /bridge/build/fw/drivers/flash.o
+LOAD /bridge/build/fw/update/upd.o
+LOAD /bridge/build/fw/app/font.o
+LOAD /bridge/build/fw/app/recovery.o
+LOAD /bridge/build/fw/app/main.o
+LOAD /bridge/build/fw/app/bridge_ui.o
+LOAD /bridge/build/fw/app/bridge_screen.o
+LOAD /bridge/build/fw/app/remote_fm1.o
+LOAD /bridge/build/fw/app/ception.o
+LOAD /bridge/build/fw/app/core1_stub.o
+LOAD /bridge/build/fw/app/bridge_stubs.o
+OUTPUT(/bridge/build/fw/app.elf elf32-pi32v2)

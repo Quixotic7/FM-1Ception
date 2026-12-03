@@ -1,0 +1,48 @@
+{
+  "Name": "FM-1Ception",
+  "Version": "1.0.0",
+  "Factory Info": {
+    "Vendor": "Xfer Records",
+    "URL": "",
+    "E-Mail": "",
+    "Flags": {
+      "Unicode": true,
+      "Classes Discardable": false,
+      "Component Non Discardable": false,
+    },
+  },
+  "Classes": [
+    {
+      "CID": "ABCDEF019182FAEB58666572466D3143",
+      "Category": "Audio Module Class",
+      "Name": "FM-1Ception",
+      "Vendor": "Xfer Records",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+    {
+      "CID": "ABCDEF011234ABCD58666572466D3143",
+      "Category": "Component Controller Class",
+      "Name": "FM-1Ception",
+      "Vendor": "Xfer Records",
+      "Version": "1.0.0",
+      "SDKVersion": "VST 3.8.0",
+      "Sub Categories": [
+        "Instrument",
+        "Synth",
+      ],
+      "Class Flags": 2,
+      "Cardinality": 2147483647,
+      "Snapshots": [
+      ],
+    },
+  ],
+}

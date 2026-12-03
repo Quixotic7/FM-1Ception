@@ -1,0 +1,1 @@
+/usr/bin/c++  -arch arm64 -Wl,-search_paths_first -Wl,-headerpad_max_install_names CMakeFiles/vst3_helper.dir/Users/steveduda/Documents/GitHub/Libraries/Juce/modules/juce_audio_plugin_client/VST3/juce_VST3ManifestHelper.cpp.o -o vst3_helper  -framework Foundation

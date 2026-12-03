@@ -208,9 +208,9 @@ pub fn find_device(t: &Timing, want: impl Fn(&DeviceKind) -> bool) -> Result<Opt
     find_device_inner(t, want)
 }
 
-/// Find an FM-1 running Bridge (`FM-1_902`) or another firmware (such as SHRUB in `USB MODE = REMOTE`)
-/// that answers Ception HELLO (`F0 7D 'C' 'B' 01 01 F7`).
-pub fn find_remote(t: &Timing) -> Result<Option<String>, InstallError> {
+/// Find an FM-1 running Bridge (`FM-1_902`). When `hello` is set, also a unit that answers Ception
+/// HELLO by becoming the panel. The bool is true when the identity is the Bridge.
+pub fn find_remote(t: &Timing, hello: bool) -> Result<Option<(String, bool)>, InstallError> {
     let _g = MidiSessionGuard::take()?;
     for (out, inp) in find_port_pairs(true)? {
         let mut pair = match open_pair(&out, &inp) {
@@ -227,9 +227,9 @@ pub fn find_remote(t: &Timing) -> Result<Option<String>, InstallError> {
         };
         let k = kind_of(&id);
         if k.bridge {
-            return Ok(Some(out));
+            return Ok(Some((out, true)));
         }
-        if k.loader {
+        if k.loader || !hello {
             continue;
         }
         drain_rx(&pair.rx);
@@ -246,7 +246,7 @@ pub fn find_remote(t: &Timing) -> Result<Option<String>, InstallError> {
                     && m[m.len() - 1] == 0xf7
                     && m[1..6] == [0x7d, b'C', b'B', 1, CeptionOp::Hello as u8]
                 {
-                    return Ok(Some(out));
+                    return Ok(Some((out, false)));
                 }
             }
         }

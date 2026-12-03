@@ -1,0 +1,3 @@
+/Users/steveduda/Documents/GitHub/FM-1Ception/fm1ception/build/vst3_helpers/FM1Ception/CMakeFiles/vst3_helper.dir
+/Users/steveduda/Documents/GitHub/FM-1Ception/fm1ception/build/vst3_helpers/FM1Ception/CMakeFiles/edit_cache.dir
+/Users/steveduda/Documents/GitHub/FM-1Ception/fm1ception/build/vst3_helpers/FM1Ception/CMakeFiles/rebuild_cache.dir

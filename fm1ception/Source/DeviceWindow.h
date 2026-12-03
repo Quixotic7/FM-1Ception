@@ -32,6 +32,8 @@ public:
     std::function<int()> querySelected;
     /** The focused engine, when it is running Shrub. Null otherwise. */
     std::function<void*()> queryEngine;
+    /** Focused engine's Fm1dGuestMode (NONE, OTHER, SHRUB). */
+    std::function<int()> queryGuestMode;
 
     /** Queue this firmware for the next Flash to Device click (from the library). */
     void setPackage (juce::File f);
@@ -103,6 +105,7 @@ private:
     bool shrubUp = false;
     bool shrubAnnounced = false;
     bool shrubOfferRestore = false;
+    int lastGuestMode = -1;
     Fm1dProbe shrubProbe {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (DeviceView)

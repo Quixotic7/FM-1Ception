@@ -25,3 +25,5 @@ alwaysApply: true
      `build/SHRUB.fwsc`, a link to the main checkout's `.venv`, and the built `shrub.wasm` the same as the live
      one. Keep the deployed commit on a branch (`site-deploy-YYYY-MM-DD`).
 - The page names neither Shrub nor Hotwire.
+- The Bridge firmware stays in FM-1Ception but goes unmentioned: no new entry or page text about it (the user,
+  2026-12-03). Older entries that name it stay as written.

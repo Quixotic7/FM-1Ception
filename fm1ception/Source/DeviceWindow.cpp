@@ -264,32 +264,69 @@ void DeviceView::applyProbe (Fm1dProbe probe, bool ok)
         identity.setText ("Identity: " + juce::String (probe.identity), juce::dontSendNotification);
         port.setText ("Port: " + juce::String (probe.port), juce::dontSendNotification);
         mirrorPort = juce::String (probe.port);
-        // Bridge pushes the emulator's screen. Anything else is asked the editor HELLO first:
-        // a Shrub answers it and we mirror the sound, not the screen. The bridge never does.
-        if (probe.bridge)
+        if (probe.loader)
         {
             stopShrub();
             stopMirror();
-            appendLog ("Mode: FM-1CeptionBridge (home) — sending the selected engine's screen");
-            fm1d_screen_bind (probe.port);
-        }
-        else if (probe.loader)
-        {
-            stopShrub();
-            stopMirror();
+            shrubProbe = {};
+            lastGuestMode = -1;
             appendLog ("Mode: update loader — finish or power-cycle before another flash.");
+        }
+        else if (probe.bridge)
+        {
+            stopShrub();
+            stopMirror();
+            shrubProbe = {};
+            lastGuestMode = -1;
+            const int mode = queryGuestMode ? queryGuestMode() : FM1D_GUEST_OTHER;
+            fm1d_screen_guest_mode (mode);
+            appendLog ("Mode: FM-1CeptionBridge — sending the selected engine's screen");
+            fm1d_screen_bind (probe.port, 1);
         }
         else
         {
-            appendLog ("Identity " + juce::String (probe.identity) + " — not the Bridge. Asking if Shrub is installed.");
-            startShrub (probe, offerRestore);
+            // One picture. SHRUB in the engine, on a SHRUB unit: the unit draws itself and keeps SEQ.
+            // Any other firmware: the engine's screen only, and SHRUB does not draw.
+            const int mode = queryGuestMode ? queryGuestMode()
+                                            : (queryEngine && queryEngine() != nullptr ? FM1D_GUEST_SHRUB : FM1D_GUEST_OTHER);
+            shrubProbe = probe;
+            lastGuestMode = mode;
+            if (mode == FM1D_GUEST_OTHER)
+            {
+                stopShrub();
+                stopMirror();
+                fm1d_screen_guest_mode (FM1D_GUEST_OTHER);
+                appendLog ("Mode: panel — this firmware is not SHRUB, so SHRUB is not drawn");
+                fm1d_screen_bind (probe.port, 0);
+                startTimerHz (4);
+            }
+            else if (mode == FM1D_GUEST_SHRUB)
+            {
+                stopMirror();
+                fm1d_screen_guest_mode (FM1D_GUEST_SHRUB);
+                fm1d_screen_abort (probe.port);
+                appendLog ("Mode: SHRUB on the unit — its own screen, not the remote one");
+                startShrub (probe, offerRestore);
+            }
+            else
+            {
+                stopShrub();
+                stopMirror();
+                fm1d_screen_guest_mode (FM1D_GUEST_NONE);
+                fm1d_screen_abort (probe.port);
+                appendLog ("Mode: idle — load a firmware in the selected engine");
+                startTimerHz (4);
+            }
         }
     }
     else
     {
         identity.setText ("Not found", juce::dontSendNotification);
         port.setText (juce::String(), juce::dontSendNotification);
+        stopShrub();
         stopMirror();
+        shrubProbe = {};
+        lastGuestMode = -1;
         appendLog (probe.error[0] ? juce::String (probe.error) : juce::String ("Scan failed."));
     }
 }
@@ -349,8 +386,45 @@ void DeviceView::applyShrubStatus (int connected, const juce::String& text)
 
 void DeviceView::timerCallback()
 {
+    if (working || fm1d_busy() || ! shrubProbe.found || shrubProbe.bridge || shrubProbe.loader)
+        return;
     if (shrubUp && queryEngine)
         fm1d_shrub_set_engine (queryEngine());
+    const int mode = queryGuestMode ? queryGuestMode()
+                                    : (queryEngine && queryEngine() != nullptr ? FM1D_GUEST_SHRUB : FM1D_GUEST_OTHER);
+    if (mode == lastGuestMode)
+        return;
+    lastGuestMode = mode;
+    if (mode == FM1D_GUEST_OTHER)
+    {
+        shrubUp = false;
+        shrubAnnounced = false;
+        fm1d_shrub_set_engine (nullptr);
+        fm1d_shrub_stop();
+        stopMirror();
+        fm1d_screen_guest_mode (FM1D_GUEST_OTHER);
+        appendLog ("The engine is no longer SHRUB — the unit is a panel, and SHRUB is not drawn");
+        fm1d_screen_bind (shrubProbe.port, 0);
+    }
+    else if (mode == FM1D_GUEST_SHRUB)
+    {
+        stopMirror();
+        fm1d_screen_guest_mode (FM1D_GUEST_SHRUB);
+        fm1d_screen_abort (shrubProbe.port);
+        appendLog ("The engine is SHRUB — back to the unit's own screen");
+        startShrub (shrubProbe, false);
+    }
+    else
+    {
+        shrubUp = false;
+        shrubAnnounced = false;
+        fm1d_shrub_set_engine (nullptr);
+        fm1d_shrub_stop();
+        stopMirror();
+        fm1d_screen_guest_mode (FM1D_GUEST_NONE);
+        fm1d_screen_abort (shrubProbe.port);
+        appendLog ("No firmware in the selected engine — unit released");
+    }
 }
 
 void DeviceView::shrubStatusCb (void* self, int connected, const char* text)
@@ -518,6 +592,8 @@ void DeviceView::probeClicked (bool offerRestoreBridge)
         return;
     stopShrub();
     stopMirror();
+    shrubProbe = {};
+    lastGuestMode = -1;
     juce::Thread::sleep (200);
     offerRestoreAfterProbe = offerRestoreBridge;
     setBusy (true);
@@ -601,7 +677,10 @@ void DeviceView::flashClicked()
 {
     if (! package.existsAsFile() || working || fm1d_busy())
         return;
+    stopShrub();
     stopMirror();
+    shrubProbe = {};
+    lastGuestMode = -1;
     setBusy (true);
     progress = 0.0;
     appendLog ("Flashing " + package.getFileName() + "...");
@@ -613,7 +692,10 @@ void DeviceView::restoreBridgeClicked()
 {
     if (! bridgePackage.existsAsFile() || working || fm1d_busy())
         return;
+    stopShrub();
     stopMirror();
+    shrubProbe = {};
+    lastGuestMode = -1;
     setBusy (true);
     progress = 0.0;
     appendLog ("Restoring Bridge...");
