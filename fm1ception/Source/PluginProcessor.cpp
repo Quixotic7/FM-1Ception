@@ -97,10 +97,15 @@ FM1CeptionProcessor::FM1CeptionProcessor()
     }
 
     setNumEngines (1);
+    remote->attach (this);
 }
 
 FM1CeptionProcessor::~FM1CeptionProcessor()
 {
+    // first: once this returns, the link's thread never calls in here again
+    remote->detach (this);
+    cancelPendingUpdate();
+
     const juce::ScopedLock sl (slotsLock);
     for (auto& s : slots)
         stopEngine (s);
@@ -180,6 +185,57 @@ void FM1CeptionProcessor::setNumEngines (int n)
         }
     }
     ++layout;
+}
+
+//==============================================================================
+std::shared_ptr<fm1c::EngineHandle> FM1CeptionProcessor::remoteEngine (int& slot)
+{
+    slot = getSelected();
+    return engine (slot);
+}
+
+float FM1CeptionProcessor::remoteMaster (int slot)
+{
+    return juce::isPositiveAndBelow (slot, kMaxEngines) ? slots[(size_t) slot].master->get() : 0.0f;
+}
+
+void FM1CeptionProcessor::setRemoteMaster (int slot, float value)
+{
+    if (! juce::isPositiveAndBelow (slot, kMaxEngines))
+        return;
+    remoteMasterValue = value;
+    remoteMasterSlot = slot;
+    triggerAsyncUpdate();
+}
+
+void FM1CeptionProcessor::handleAsyncUpdate()
+{
+    const int slot = remoteMasterSlot.exchange (-1);
+    if (! juce::isPositiveAndBelow (slot, kMaxEngines))
+        return;
+    auto* p = slots[(size_t) slot].master;
+    p->setValueNotifyingHost (p->convertTo0to1 (remoteMasterValue.load()));
+}
+
+void FM1CeptionProcessor::remoteMidiIn (const juce::uint8* msgs, int n)
+{
+    // whole messages with their status (no running status, no SysEx): channel messages and clock
+    for (int i = 0; i < n;)
+    {
+        const auto s = msgs[i];
+        const int len = s >= 0xF8 ? 1 : (s & 0xF0) == 0xC0 || (s & 0xF0) == 0xD0 ? 2 : s >= 0x80 ? 3 : 0;
+        if (len == 0 || i + len > n)
+            return;
+        const auto w = remoteFifo.write (1);
+        if (w.blockSize1 > 0)
+        {
+            auto& m = remoteMidi[(size_t) w.startIndex1];
+            m = {};
+            std::copy (msgs + i, msgs + i + len, m.begin());
+            m[3] = (juce::uint8) len;
+        }
+        i += len;
+    }
 }
 
 std::shared_ptr<fm1c::EngineHandle> FM1CeptionProcessor::engine (int slot) const
@@ -481,6 +537,7 @@ void FM1CeptionProcessor::prepareToPlay (double sampleRate, int samplesPerBlock)
 {
     maxBlock = juce::jmax (1, samplesPerBlock);
     setLeadFromBlockSize (sampleRate);
+    remoteScratch.ensureSize (8192);
 
     mainGain.reset (sampleRate, 0.02);
     const float v = mainVolume->get();
@@ -543,6 +600,39 @@ void FM1CeptionProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // machine threads wake up and run again.
     if (fm1d_busy())
         return;
+
+    // While an FM-1 running RemoteFM1 is the panel, its keys and knobs reach the engine directly.
+    // A host listening to every MIDI input hands us the same events as MIDI: they go.
+    if (remote->isActive())
+    {
+        bool echo = false;
+        for (const auto m : midi)
+            echo = echo || fm1c::RemoteFM1Link::isPanelMidi (m.data, m.numBytes);
+        if (echo)
+        {
+            remoteScratch.clear();
+            for (const auto m : midi)
+                if (! fm1c::RemoteFM1Link::isPanelMidi (m.data, m.numBytes))
+                    remoteScratch.addEvent (m.data, m.numBytes, m.samplePosition);
+            midi.swapWith (remoteScratch);
+        }
+    }
+
+    // the RemoteFM1 unit's TRS MIDI in plays as the host's MIDI does
+    if (remoteFifo.getNumReady() > 0)
+    {
+        const auto r = remoteFifo.read (remoteFifo.getNumReady());
+        auto take = [&] (int start, int count)
+        {
+            for (int i = start; i < start + count; ++i)
+            {
+                const auto& m = remoteMidi[(size_t) i];
+                midi.addEvent (m.data(), m[3], 0);
+            }
+        };
+        take (r.startIndex1, r.blockSize1);
+        take (r.startIndex2, r.blockSize2);
+    }
 
     // each enabled output pair's channels (null: off); bus 0 is the main output
     std::array<float*, kMaxEngines> busL {}, busR {};

@@ -103,6 +103,7 @@ private:
     void showEngineMenu (int slot, int lcdRow);
     void confirmDuplicate (int slot);
     juce::PopupMenu midiMenu();
+    juce::PopupMenu remoteMenu();
     juce::String midiModeText() const;
     juce::String routeText (int slot) const;
     juce::PopupMenu channelMenu (int slot);

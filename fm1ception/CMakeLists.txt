@@ -207,9 +207,31 @@ set(FM1C_SOURCES
     Source/WtCapture.cpp
     Source/DeviceWindow.h
     Source/DeviceWindow.cpp
+    Source/RemoteFM1Link.h
+    Source/RemoteFM1Link.cpp
     Source/Theme.h
 )
 source_group("Plugin" FILES ${FM1C_SOURCES})
+
+# libremotefm1's portable core (RemoteFM1's host library, MPL-2.0; ThirdParty/libremotefm1/README.md):
+# an FM-1 running RemoteFM1 as the selected engine's panel (Source/RemoteFM1Link)
+set(RFM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/libremotefm1")
+add_library(fm1c_remotefm1 STATIC
+    ${RFM_DIR}/src/codec.c
+    ${RFM_DIR}/src/panel.c
+    ${RFM_DIR}/src/screen.c
+    ${RFM_DIR}/src/session.c
+    ${RFM_DIR}/src/audio.c
+    ${RFM_DIR}/src/tiles_ref.c
+    ${RFM_DIR}/src/fake.c)
+target_include_directories(fm1c_remotefm1 PUBLIC ${RFM_DIR}/include ${RFM_DIR}/include/rfm ${RFM_DIR}/proto)
+set_target_properties(fm1c_remotefm1 PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON
+                      POSITION_INDEPENDENT_CODE ON FOLDER "Plugin")
+if(MSVC)
+    target_compile_definitions(fm1c_remotefm1 PRIVATE _CRT_SECURE_NO_WARNINGS)
+else()
+    target_link_libraries(fm1c_remotefm1 PUBLIC m)
+endif()
 
 # The firmware facts (fm1ception/facts/assemble.py writes them), built in
 juce_add_binary_data(FM1CeptionData
@@ -302,6 +324,7 @@ target_compile_definitions(FM1Ception PUBLIC ${FM1C_DEFINITIONS} JUCE_VST3_CAN_R
 
 target_link_libraries(FM1Ception PRIVATE
     fm1ception_engine
+    fm1c_remotefm1
     FM1CeptionData
     juce::juce_audio_utils
     juce::juce_recommended_config_flags
@@ -333,6 +356,7 @@ if(FM1C_BUILD_TESTS)
         # test never opens a window.
         Source/PluginEditor.cpp
         Source/DeviceWindow.cpp
+        Source/RemoteFM1Link.cpp
         Source/EngineView.cpp
         Source/CloudCatalog.cpp
         Source/CloudView.cpp
@@ -358,6 +382,7 @@ if(FM1C_BUILD_TESTS)
     )
     target_link_libraries(FM1CeptionTests PRIVATE
         fm1ception_engine
+        fm1c_remotefm1
         FM1CeptionData
         juce::juce_audio_utils
         juce::juce_recommended_config_flags

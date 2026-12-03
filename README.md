@@ -124,6 +124,33 @@ Below the modes, each engine's submenu sets which channel its firmware hears. Fo
 routing changes, any notes still held on an engine that stops hearing them are released, so
 nothing hangs.
 
+### A real FM-1 as the panel (RemoteFM1)
+
+An FM-1 running [RemoteFM1](https://github.com/Quixotic7/RemoteFM1) can be the panel of the
+selected engine: its screen and LEDs show that engine, and its keys, buttons, encoders and MASTER
+play it. Select another engine and the FM-1 follows. It works with the plugin's window closed.
+
+1. Install RemoteFM1 on the FM-1 ([its web installer](https://remotefm1.com/installer/)).
+2. Connect it over USB, or over Bluetooth MIDI once it is paired with the computer (on a Mac:
+   Audio MIDI Setup's MIDI Studio, its Bluetooth button). Bluetooth carries a few KB/s, so a moving screen
+   updates in steps there.
+3. That's it: FM-1Ception finds it by itself. **MENU › RemoteFM1 Panel** shows whether it is
+   connected, over which link and to which engine, and turns the feature off or on.
+
+- **Keys** reach the firmware as the FM-1's own keys, with how hard you played them (RemoteFM1
+  0.3.1 and later) and their pressure as aftertouch.
+- **MASTER** sets the engine's MASTER knob. It picks up where the knob is: turning the pot does
+  nothing until it reaches the knob's value, so connecting never makes a jump.
+- **The TRS MIDI in** of the FM-1 plays FM-1Ception as its MIDI input does.
+- The FM-1 also sends its panel as plain MIDI (notes on channels 15 and 16, a few CCs on 15). If
+  the host passes those on too (a track listening to every MIDI input), FM-1Ception ignores
+  them while the FM-1 is its panel, so nothing plays twice.
+- An engine that is switched off or has no firmware shows a screen saying so.
+- Several FM-1Ception instances share one FM-1: it follows the first one opened, and
+  **Follow this FM-1Ception's engines instead** in another instance's menu moves it there.
+- An FM-1 running FM-1Ception's own Bridge firmware is driven from **MENU › Attached FM-1**
+  instead, and this link leaves it alone.
+
 ### CPU clock
 
 **MENU › CPU Clock** sets the emulated clock for one engine or all of them: 120, 160, **240**
@@ -211,12 +238,18 @@ Set `FM1C_TEST_NETWORK=1` to also fetch the real firmware lists over HTTPS.
   and talks to the audio thread through lock-free ring buffers.
 - **`fm1ception/Source/`** is the JUCE plugin: the processor (engines, MIDI routing, mixing,
   state), the editor, and `EngineView`, which draws one FM-1.
+- **`fm1ception/Source/RemoteFM1Link`** makes an FM-1 running RemoteFM1 the selected engine's
+  panel, through RemoteFM1's own host library (`fm1ception/ThirdParty/libremotefm1`) and JUCE's
+  MIDI ports.
 - **`fm1ception/Tests/`** has the smoke test.
 
 ## License
 
 FM-1Ception's own code is MIT licensed (see [fm1ception/LICENSE](fm1ception/LICENSE)), as is
 fm1-emu (see [LICENSE](LICENSE)), which carries its own copyright notice.
+
+`fm1ception/ThirdParty/libremotefm1` is RemoteFM1's host library, under the Mozilla Public
+License 2.0 file by file (its [README](fm1ception/ThirdParty/libremotefm1/README.md)).
 
 The plugin is built with [JUCE](https://juce.com), which is dual licensed under AGPLv3 and a
 commercial licence. If you distribute binaries you build from this code, you need to meet JUCE's

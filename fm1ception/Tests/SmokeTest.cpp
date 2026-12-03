@@ -25,6 +25,7 @@
 #include "FirmwareLibrary.h"
 #include "LibraryWindow.h"
 #include "AutoSampler.h"
+#include "RemoteFM1Link.h"
 
 using namespace fm1c;
 
@@ -637,9 +638,208 @@ int autoSample (const juce::File& dir, const juce::File& fw, int last)
     return st.stage == Stage::done ? 0 : 1;
 }
 
+/** A RemoteFM1 unit (libremotefm1's fake one, over a loopback) as an engine's panel. */
+void remoteFM1()
+{
+    std::cout << "\n=== RemoteFM1 panel (a fake unit) ===" << std::endl;
+
+    struct Host final : RemoteFM1Link::Host
+    {
+        std::shared_ptr<EngineHandle> engine = std::make_shared<EngineHandle>();
+        int slot = 2;
+        float master = 0.2f;   // (the fake's pot starts in the middle: away from it)
+        int masterSets = 0;
+        std::vector<juce::uint8> midiIn;
+
+        std::shared_ptr<EngineHandle> remoteEngine (int& s) override { s = slot; return engine; }
+        float remoteMaster (int) override { return master; }
+        void setRemoteMaster (int, float v) override { master = v; ++masterSets; }
+        void remoteMidiIn (const juce::uint8* m, int n) override { midiIn.insert (midiIn.end(), m, m + n); }
+    };
+
+    rfm_fake_cfg_t cfg;
+    rfm_fake_cfg_default (&cfg);
+    auto* fake = rfm_fake_new (&cfg);
+    Host host;
+    {
+        RemoteFM1Link link (fake);
+        auto run = [&] (int ms, std::function<bool()> until = nullptr)
+        {
+            const auto end = juce::Time::getMillisecondCounter() + (juce::uint32) ms;
+            while (juce::Time::getMillisecondCounter() < end)
+            {
+                link.step (juce::Time::getMillisecondCounter());
+                if (until != nullptr && until())
+                    return true;
+                juce::Thread::sleep (2);
+            }
+            return until == nullptr;
+        };
+
+        link.attach (&host);
+        check (run (3000, [&] { return link.status().state == RemoteFM1Link::State::connected; }),
+               "a session starts: " + link.describe (&host));
+        check (rfm_fake_touch (fake) & RFM_TOUCH_F_VEL, "the keys' velocity is asked for");
+
+        // the engine has no firmware: the unit says so
+        run (300);
+        const auto* panel = rfm_fake_panel (fake);
+        int lit = 0;
+        for (int i = 0; i < FM1E_LCD_W * FM1E_LCD_H; ++i)
+            lit += (panel[2 * i] | panel[2 * i + 1]) != 0;
+        {
+            // LEDs: one that wobbles across a level's edge holds a level, a blink still shows at once
+            RemoteFM1Link::LedLevels lv;
+            float f[FM1E_LEDS] {};
+            const float full = RemoteFM1Link::LedLevels::kFull;
+            int changes = 0, prev = -1, lastFaint = -1;
+            for (int t = 0; t < 60; ++t)
+            {
+                f[0] = full * (t % 2 ? 0.01f : 0.02f);     // choralroot's key glow: under faint
+                f[1] = full * (t % 2 ? 0.03f : 0.045f);    // a button's faint glow, across faint's edge
+                f[2] = full * (t % 3 ? 0.45f : 0.6f);      // across lit's edge
+                lv.update (f);
+                if (t > 2)
+                {
+                    changes += prev >= 0 && lv.levelOf (2) != prev;
+                    prev = lv.levelOf (2);
+                    lastFaint = lv.levelOf (1);
+                    changes += lv.levelOf (0) != 0;
+                }
+            }
+            f[3] = full * 1.1f;
+            lv.update (f);
+            const int blinkOn = lv.levelOf (3);
+            f[3] = 0.0f;
+            int off = 0;
+            while (lv.levelOf (3) > 0 && off < 20)
+            {
+                lv.update (f);
+                ++off;
+            }
+            check (changes == 0 && lastFaint == 1 && blinkOn == 4 && off <= 5,
+                   "the LEDs hold steady (" + juce::String (changes) + " changes) and a blink shows at once (off in "
+                       + juce::String (off) + " frames)");
+        }
+        check (lit > 500, "the unit shows the engine's screen (" + juce::String (lit) + " pixels lit)");
+        // its colours, not just its shape: the placeholder's amber title, RGB565 0xFD86, big-endian on the wire
+        int amber = 0, swapped = 0;
+        for (int i = 0; i < FM1E_LCD_W * FM1E_LCD_H; ++i)
+        {
+            amber += panel[2 * i] == 0xFD && panel[2 * i + 1] == 0x86;
+            swapped += panel[2 * i] == 0x86 && panel[2 * i + 1] == 0xFD;
+        }
+        check (amber > 100 && swapped == 0,
+               "and in its colours (" + juce::String (amber) + " amber pixels, " + juce::String (swapped) + " byte-swapped)");
+        check (link.status().slot == 2, "it follows the host's engine");
+
+        const auto before = link.status().events;
+        rfm_fake_key_vel (fake, 0, 1, 90);
+        rfm_fake_enc (fake, 2, 3);
+        run (200);
+        rfm_fake_key (fake, 0, 0);
+        rfm_fake_button (fake, 8, 1);
+        rfm_fake_button (fake, 8, 0);
+        run (200);
+        check (link.status().events >= before + 4, "keys, buttons and encoders reach the engine ("
+                                                       + juce::String (link.status().events - before) + " events)");
+
+        rfm_fake_master (fake, 1023);
+        run (100);
+        rfm_fake_master (fake, 1000);
+        run (100);
+        check (host.masterSets == 0, "MASTER far from the parameter is not picked up");
+        rfm_fake_master (fake, 100);
+        run (100);
+        check (host.masterSets > 0 && std::abs (host.master - 100.0f / 1023.0f) < 0.01f,
+               "MASTER is picked up once it crosses the parameter's value");
+
+        const juce::uint8 note[] = { 0x90, 60, 100 };
+        rfm_fake_trs (fake, note, 3);
+        run (200);
+        check (host.midiIn.size() == 3 && host.midiIn[1] == 60, "the unit's TRS MIDI in comes through");
+
+        const juce::uint8 key[] = { 0x9F, 53, 100 }, button[] = { 0x9E, 8, 127 }, knob[] = { 0xBE, 18, 65 },
+                          played[] = { 0x90, 60, 100 }, ch16cc[] = { 0xBF, 1, 64 };
+        check (RemoteFM1Link::isPanelMidi (key, 3) && RemoteFM1Link::isPanelMidi (button, 3)
+                   && RemoteFM1Link::isPanelMidi (knob, 3) && ! RemoteFM1Link::isPanelMidi (played, 3)
+                   && ! RemoteFM1Link::isPanelMidi (ch16cc, 3),
+               "the panel's own MIDI is told from what a keyboard plays");
+        check (link.isActive(), "the link says a unit is the panel");
+
+        link.detach (&host);
+        check (run (2000, [&] { return rfm_fake_session (fake) == 0 && ! link.isActive(); }),
+               "the session ends when the host goes");
+    }
+    rfm_fake_free (fake);
+}
+
+/** The real thing: an FM-1 running RemoteFM1 on this computer as the panel of a processor whose
+    engines run `firmwares`, for `seconds`, the session printed every second. With two firmwares
+    the selection moves to engine 2 halfway through. */
+int remoteLive (int seconds, const juce::Array<juce::File>& firmwares)
+{
+    FM1CeptionProcessor p;
+    p.prepareToPlay (kSr, kBlock);
+    p.setNumEngines (juce::jmax (1, firmwares.size()));
+    for (int i = 0; i < firmwares.size(); ++i)
+    {
+        const auto r = p.loadFileNow (i, firmwares[i]);
+        std::cout << "engine " << (i + 1) << ": " << firmwares[i].getFileName() << " "
+                  << (r.wasOk() ? juce::String ("loaded") : r.getErrorMessage()) << std::endl;
+    }
+    p.setSelected (0);
+    auto& link = p.remoteLink();
+    std::cout << "link " << (link.isEnabled() ? "on" : "OFF (MENU > RemoteFM1 Panel)") << std::endl;
+
+    juce::AudioBuffer<float> buf (2, kBlock);
+    const auto t0 = juce::Time::getMillisecondCounterHiRes();
+    const int blocks = (int) (seconds * kSr / kBlock);
+    int lastSecond = -1;
+    for (int b = 0; b < blocks; ++b)
+    {
+        juce::MidiBuffer midi;
+        p.processBlock (buf, midi);
+        const int sec = (int) (b * kBlock / kSr);
+        if (firmwares.size() > 1 && b == blocks / 2)
+        {
+            p.setSelected (1);
+            std::cout << "-- engine 2 selected" << std::endl;
+        }
+        if (sec != lastSecond)
+        {
+            lastSecond = sec;
+            const auto s = link.status();
+            std::cout << std::setw (3) << sec << "s  " << (s.state == RemoteFM1Link::State::connected ? "on " : "-- ")
+                      << "screens " << s.screens << " frames " << s.frames << "/" << s.acks << " err " << s.decodeErrors
+                      << " ack " << s.ackMsAvg << "/" << s.ackMsMax << "ms pend " << s.pendingTiles << " kB "
+                      << s.bodyBytes / 1024 << " | plain " << s.plainMidi
+                      << " heard " << s.unitEvents << " ignored " << s.ignored << " touch " << (int) s.touch
+                      << " | keys " << s.keys << " vel " << s.keysWithVel << " (" << s.velMin << ".." << s.velMax << ")"
+                      << " press " << s.presses << " btn " << s.buttons << " enc " << s.encoders << " master "
+                      << s.masters << (s.masterPicked ? " taken " : " waiting ") << juce::String (s.masterKnob, 2)
+                      << std::endl;
+        }
+        const double due = t0 + (b + 1) * kBlock * 1000.0 / kSr;
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (due > now)
+            juce::Thread::sleep ((int) (due - now));
+    }
+    const auto s = link.status();
+    return s.state == RemoteFM1Link::State::connected && s.acks > 0 && s.decodeErrors == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
     juce::ScopedJuceInitialiser_GUI juceInit;
+    if (argc > 2 && juce::String (argv[1]) == "--remote-live")
+    {
+        juce::Array<juce::File> fws;
+        for (int i = 3; i < argc; ++i)
+            fws.add (juce::File (juce::String::fromUTF8 (argv[i])));
+        return remoteLive (juce::String (argv[2]).getIntValue(), fws);
+    }
+    RemoteFM1Link::stayOffline();
     FirmwareLibrary::useDatabase (juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("FirmwareLibrary.json"));
 
     if (argc > 3 && juce::String (argv[1]) == "--export-presets")
@@ -668,7 +868,9 @@ int main (int argc, char** argv)
     if (argc > 2 && juce::String (argv[1]) == "--snapshot")
         return snapshots (juce::File (juce::String::fromUTF8 (argv[2])), findFirmware (argc - 2, argv + 2));
 
-    std::cout << "=== engines come and go ===" << std::endl;
+    remoteFM1();
+
+    std::cout << "\n=== engines come and go ===" << std::endl;
     {
         FM1CeptionProcessor p;
         p.prepareToPlay (kSr, kBlock);

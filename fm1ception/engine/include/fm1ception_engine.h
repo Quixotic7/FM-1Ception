@@ -82,6 +82,10 @@ size_t fm1e_flash (const Fm1e*, uint8_t* out, size_t cap);
 
 /* matrix ids: 0 OCT-, 1 OCT+, 2..13 FX SCL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY REC, 14..40 keys F3..G5 */
 void fm1e_key (const Fm1e*, uint8_t id, bool down);
+/* FM-1: the velocity (1..127) the next key presses land with; a held key (14..40) pressed on to
+   the force of velocity vel (aftertouch, 1..127) */
+void fm1e_key_vel (const Fm1e*, uint8_t vel);
+void fm1e_pressure (const Fm1e*, uint8_t id, uint8_t vel);
 /* matrix encoders: 0 SELECT, 1 ALGORITHM, 2..5 KNOB1..4, 6 PRESETS */
 void fm1e_enc (const Fm1e*, uint8_t enc, int32_t clicks);
 
