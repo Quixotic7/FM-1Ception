@@ -89,6 +89,23 @@ constexpr int kBlacks[11][2] { { 1, 0 }, { 3, 1 }, { 5, 2 }, { 8, 4 }, { 10, 5 }
                                { 15, 8 }, { 17, 9 }, { 20, 11 }, { 22, 12 }, { 25, 14 } };
 constexpr int kFirstKey = 14;
 
+// fm1e_labels' slots: the knobs by their matrix encoder (SELECT ALGO K1..K4 PRESETS), then the
+// buttons by matrix id and the keys
+constexpr int kEncLabel[7] { 0, 1, 3, 4, 5, 6, 2 };
+constexpr int kMasterLabel = 7;
+int buttonLabel (int id) { return id >= 2 ? 8 + (id - 2) : 20 + id; }
+int keyLabel (int id)
+{
+    const int k = id - kFirstKey;
+    for (int i = 0; i < 16; ++i)
+        if (kWhites[i] == k)
+            return 22 + i;
+    for (int j = 0; j < 11; ++j)
+        if (kBlacks[j][0] == k)
+            return 38 + j;
+    return -1;
+}
+
 // The hardware layout: fm1-live's front panel (crates/fm1-live/src/panel.rs),
 // 1280 x 820, drawn at half size under the strip
 constexpr float kPanelW = 1280.0f, kPanelH = 820.0f, kPanelScale = 0.5f;
@@ -548,6 +565,7 @@ void EngineView::refresh()
         std::array<float, FM1E_LEDS> fractions {};
         Fm1eStatus st {};
         fm1e_view (handle->get(), lcdRaw.data(), fractions.data(), &st);
+        takeLabels();
 
         char why[256] {};
         if (fm1e_restore_result (handle->get(), why, sizeof (why)) < 0)
@@ -839,7 +857,7 @@ void EngineView::paintScreen (juce::Graphics& g)
 
             g.setColour (theme::dimSilk);
             g.setFont (theme::font (11.0f));
-            g.drawText ("or drop a .fwsc / .fm1save here", kLoad.translated (0.0f, 42.0f).expanded (60.0f, 0.0f),
+            g.drawText ("or drop a .fwsc / .rfm1 / .fm1save here", kLoad.translated (0.0f, 42.0f).expanded (60.0f, 0.0f),
                         juce::Justification::centred);
         }
     }
@@ -875,6 +893,47 @@ void EngineView::paintSoftKnobs (juce::Graphics& g)
     }
 }
 
+void EngineView::takeLabels()
+{
+    std::string json;
+    if (handle != nullptr && proc.hasViewOption (FM1CeptionProcessor::firmwareLabels))
+    {
+        json.resize (fm1e_labels (handle->get(), nullptr, 0));
+        json.resize (juce::jmin (json.size(), fm1e_labels (handle->get(), (uint8_t*) json.data(), json.size())));
+    }
+    if (json == fwLabelsJson)
+        return;
+    fwLabelsJson = json;
+    fwNamed.fill (false);
+    for (auto& l : fwLabels)
+        l.clear();
+    const auto v = juce::JSON::parse (juce::String::fromUTF8 (json.data(), (int) json.size()));
+    if (const auto* a = v.getArray())
+        for (int i = 0; i < juce::jmin (kLabels, a->size()); ++i)
+            if ((*a)[i].isString())
+            {
+                fwNamed[(size_t) i] = true;
+                fwLabels[(size_t) i] = (*a)[i].toString().trim();
+            }
+    repaint();
+}
+
+juce::String EngineView::labelFor (int slot, const juce::String& printed) const
+{
+    return labelled (slot) ? fwLabels[(size_t) slot] : printed;
+}
+
+void EngineView::paintKeyLabel (juce::Graphics& g, R face, int keyId, float size, bool black)
+{
+    const int slot = keyLabel (keyId);
+    if (! labelled (slot) || fwLabels[(size_t) slot].isEmpty())
+        return;
+    g.setColour (black ? theme::silk : juce::Colour (0xff2a2425));
+    g.setFont (theme::font (size, true));
+    const auto area = (hardware ? face : face.withTrimmedTop (face.getHeight() * (black ? 0.4f : 0.6f))).reduced (1.0f, 2.0f);
+    g.drawFittedText (fwLabels[(size_t) slot], area.toNearestInt(), juce::Justification::centredBottom, 3, 0.5f);
+}
+
 void EngineView::paintButton (juce::Graphics& g, R r, const juce::String& label, int id, float labelSize)
 {
     const bool isDown = down[(size_t) id];
@@ -896,7 +955,11 @@ void EngineView::paintButton (juce::Graphics& g, R r, const juce::String& label,
     }
     g.setColour (led > 0.5f ? juce::Colour (0xff2a1a03) : theme::btnInk);
     g.setFont (theme::font (labelSize, true));
-    g.drawText (label, face, juce::Justification::centred);
+    if (labelled (buttonLabel (id)))
+        g.drawFittedText (fwLabels[(size_t) buttonLabel (id)], face.reduced (2.0f, 1.0f).toNearestInt(),
+                          juce::Justification::centred, 2, 0.6f);
+    else
+        g.drawText (label, face, juce::Justification::centred);
 }
 
 void EngineView::paintRows (juce::Graphics& g)
@@ -911,11 +974,14 @@ void EngineView::paintRows (juce::Graphics& g)
         const auto& k = kKnobs[i];
         const float angle = juce::degreesToRadians ((float) clicks[(size_t) i] * 18.0f);
         paintKnob (g, k, angle, juce::jmin (1.0f, (float) glow[(size_t) i] / 10.0f), i == kPresetsKnob);
-        if (i < 4)
+        // (KNOB1..4 unlabelled but for a firmware's own names)
+        const int slot = kEncLabel[k.enc];
+        if (i < 4 && ! labelled (slot))
             continue;
-        g.setColour (theme::silk);
+        g.setColour (labelled (slot) ? theme::amber : theme::silk);
         g.setFont (theme::font (9.5f, true));
-        g.drawText (k.label, R (k.cx - 30.0f, k.cy + k.r + 3.0f, 60.0f, 11.5f), juce::Justification::centred);
+        const auto under = R (k.cx - (i < 4 ? 50.0f : 27.0f), k.cy + k.r + 3.0f, i < 4 ? 100.0f : 54.0f, 11.5f);
+        g.drawFittedText (labelFor (slot, k.label), under.toNearestInt(), juce::Justification::centred, 1, 0.6f);
     }
 
     for (const auto& b : kOct)
@@ -961,6 +1027,8 @@ void EngineView::paintKeyboard (juce::Graphics& g)
         g.setGradientFill (juce::ColourGradient (keyColour (id, false), r.getX(), r.getY(),
                                                  theme::keyBot, r.getX(), r.getBottom(), false));
         g.fillRoundedRectangle (r, 1.5f);
+        if (shows (FM1CeptionProcessor::largeKeyboard))
+            paintKeyLabel (g, r, id, 8.0f, false);
     }
     for (const auto& b : kBlacks)
     {
@@ -970,6 +1038,8 @@ void EngineView::paintKeyboard (juce::Graphics& g)
         g.fillRoundedRectangle (r.expanded (0.6f, 0.0f).withTrimmedTop (-0.5f), 1.5f);
         g.setColour (keyColour (id, true));
         g.fillRoundedRectangle (r.reduced (0.6f, 0.0f).withTrimmedBottom (1.0f), 1.2f);
+        if (shows (FM1CeptionProcessor::largeKeyboard))
+            paintKeyLabel (g, r, id, 7.0f, true);
     }
 }
 
@@ -1038,22 +1108,23 @@ void EngineView::paintPanel (juce::Graphics& g)
     g.setFont (theme::font (11.0f, true));
     g.drawText ("FM-1  FELUCCA", R (440.0f, 544.0f, 400.0f, 14.0f), juce::Justification::centred);
 
-    auto label = [&g] (float cx, float top, const char* text)
+    auto label = [this, &g] (float cx, float top, const char* text, int slot)
     {
-        g.setColour (theme::silk);
+        g.setColour (labelled (slot) ? theme::amber : theme::silk);
         g.setFont (theme::font (17.0f, true));
-        g.drawText (text, R (cx - 90.0f, top - 2.0f, 180.0f, 18.0f), juce::Justification::centred);
+        g.drawFittedText (labelFor (slot, text), R (cx - 90.0f, top - 2.0f, 180.0f, 18.0f).toNearestInt(),
+                          juce::Justification::centred, 1, 0.6f);
     };
     for (const auto& k : kPanelKnobs)
     {
-        label (k.cx, k.cy - k.r - 24.0f, k.label);
+        label (k.cx, k.cy - k.r - 24.0f, k.label, kEncLabel[kKnobs[k.knob].enc]);
         const float angle = juce::degreesToRadians ((float) clicks[(size_t) k.knob] * 18.0f);
         paintKnob (g, { k.cx, k.cy, k.r, k.label, 0 }, angle, juce::jmin (1.0f, (float) glow[(size_t) k.knob] / 10.0f), false);
     }
     // MASTER sweeps 270 degrees, on the strip caret's scale
     const auto& master = proc.masterParam (index);
     const float pos = masterPos (master.convertFrom0to1 (master.getValue()));
-    label (kPot.x, kPot.y - kPotR - 24.0f, "MASTER");
+    label (kPot.x, kPot.y - kPotR - 24.0f, "MASTER", kMasterLabel);
     paintKnob (g, { kPot.x, kPot.y, kPotR, "MASTER", 0 }, juce::degreesToRadians (-135.0f + 270.0f * pos), 0.0f, false);
 
     paintPanelButton (g, panelButtonRect (0), "OCT-", 0);
@@ -1085,7 +1156,11 @@ void EngineView::paintPanelButton (juce::Graphics& g, R r, const char* label, in
     }
     g.setColour (led > 0.5f ? juce::Colour (0xff2a1a03) : theme::btnInk);
     g.setFont (theme::font (17.0f, true));
-    g.drawText (label, face, juce::Justification::centred);
+    if (labelled (buttonLabel (id)))
+        g.drawFittedText (fwLabels[(size_t) buttonLabel (id)], face.reduced (3.0f, 2.0f).toNearestInt(),
+                          juce::Justification::centred, 3, 0.5f);
+    else
+        g.drawText (label, face, juce::Justification::centred);
 }
 
 void EngineView::paintPanelKey (juce::Graphics& g, R r, int id)
@@ -1102,6 +1177,7 @@ void EngineView::paintPanelKey (juce::Graphics& g, R r, int id)
     g.fillRoundedRectangle (face, radius);
     g.setColour (juce::Colour (0xff8f7c7e).interpolatedWith (juce::Colour (0xffffe2b0), isDown ? 1.0f : led));
     g.fillRoundedRectangle (face.getCentreX() - 2.5f, face.getY() + 18.0f, 5.0f, face.getHeight() - 36.0f, 2.5f);
+    paintKeyLabel (g, face.reduced (2.0f, 6.0f), id, 14.0f, keyLabel (id) >= 38);
 }
 
 //==============================================================================
@@ -1322,11 +1398,14 @@ juce::String EngineView::getTooltip()
         case Hit::strip:      return "Right-click for engine " + juce::String (index + 1) + "'s menu";
         case Hit::screen:     return ! isBlank() && softRow < 0 ? "Right-click to set where this firmware draws its knobs" : juce::String();
         case Hit::softKnob:   return "KNOB" + juce::String (h.id + 1) + " on the screen  (drag or scroll)";
-        case Hit::loadButton: return "Open a .fwsc firmware package or a shared .fm1save setup";
+        case Hit::loadButton: return "Open a .fwsc firmware package, a native .rfm1 firmware or a shared .fm1save setup";
         case Hit::browseButton: return "Pick one from the Firmware Library";
         case Hit::toggle:     return "Panel buttons (or hold Shift over the engine)";
-        case Hit::button:     return h.id >= 2 ? "Right-click to latch it down" : juce::String();
-        case Hit::knob:       return juce::String (kKnobs[h.id].label) + "  (drag or scroll)";
+        case Hit::button:
+            return (labelled (buttonLabel (h.id)) ? fwLabels[(size_t) buttonLabel (h.id)] + "  " : juce::String())
+                 + (h.id >= 2 ? "Right-click to latch it down" : "");
+        case Hit::knob:
+            return labelFor (kEncLabel[kKnobs[h.id].enc], kKnobs[h.id].label) + "  (drag or scroll)";
         case Hit::mute:       return "Mute engine " + juce::String (index + 1);
         case Hit::solo:       return "Solo engine " + juce::String (index + 1) + "  (Cmd- or Alt-click: solo it alone)";
         case Hit::level:
@@ -1344,7 +1423,7 @@ juce::String EngineView::getTooltip()
 bool EngineView::isInterestedInFileDrag (const juce::StringArray& files)
 {
     for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("fwsc;fm1save;json;fm1ception"))
+        if (juce::File (f).hasFileExtension ("fwsc;rfm1;fm1save;json;fm1ception"))
             return handle != nullptr;
     return false;
 }
@@ -1366,7 +1445,7 @@ void EngineView::filesDropped (const juce::StringArray& files, int, int)
     dropHover = false;
     repaintScreen (kScreen);
     for (const auto& f : files)
-        if (juce::File (f).hasFileExtension ("fwsc;fm1save;json;fm1ception"))
+        if (juce::File (f).hasFileExtension ("fwsc;rfm1;fm1save;json;fm1ception"))
         {
             if (onFileDrop != nullptr)
                 onFileDrop (index, juce::File (f));

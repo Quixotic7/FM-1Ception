@@ -138,6 +138,8 @@ private:
     Tabs tabs { *this };
     juce::OwnedArray<fm1c::EngineView> views;
     std::unique_ptr<juce::FileChooser> chooser;
+    /** MENU > RemoteFM1 > Fantasy CFW Folder: where .rfm1s that share a folder (Rfm1Folder.h) find it. */
+    juce::PopupMenu fantasyFolderMenu();
     juce::ScopedMessageBox confirmBox;
     juce::TooltipWindow tooltips { this, 700 };
     Constrainer constrainer;

@@ -181,6 +181,7 @@ set(FM1C_SOURCES
     Source/EngineView.h
     Source/EngineView.cpp
     Source/FirmwarePrefs.h
+    Source/Rfm1Folder.h
     Source/CloudCatalog.h
     Source/CloudCatalog.cpp
     Source/CloudView.h

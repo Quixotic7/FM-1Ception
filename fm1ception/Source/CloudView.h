@@ -16,6 +16,7 @@ struct LibraryEngines
 
 //==============================================================================
 // The library window's CLOUD: the firmwares of mutant.cloud's list (CloudCatalog),
+// or, as CLOUD RFM1 (setRfm1), the .rfm1s of RemoteFM1's catalog: one format at a time,
 // with what each is, who made it, and whether it is in the library yet. GET
 // (or UPDATE, for a newer version of one in it) downloads it into the
 // library's folder; double-click (or Return) downloads it if need be and loads
@@ -29,7 +30,7 @@ class CloudView : public juce::Component,
 {
 public:
     /** BUILT ON, SOUND and CODE FROM are what its source says (FirmwareFacts), BUILT ON its list's base without. */
-    enum Column { name = 1, version, author, status, about, license, project, tags, builtOn, sound, codeFrom };
+    enum Column { name = 1, version, author, status, about, license, project, tags, builtOn, sound, codeFrom, format };
 
     CloudView (CloudCatalog&, FirmwareLibrary&, LibraryEngines);
     ~CloudView() override;
@@ -41,6 +42,9 @@ public:
     const CloudCatalog::Entry& entryAt (int row) const { return entries[(size_t) rows[(size_t) row]]; }
     /** Over the name, author, about, id, tags, base and what its source says. */
     void setSearch (const juce::String&);
+    /** The .rfm1s (CLOUD RFM1) rather than the .fwscs (CLOUD): it lists and downloads only those. */
+    void setRfm1 (bool);
+    bool isRfm1() const { return rfm1Only; }
     void sortBy (Column, bool forwards);
     void saveColumns();
     void refill();
@@ -78,7 +82,7 @@ private:
     std::vector<int> rows;
     juce::String searchText, statusLine, hintLine;
     int sortColumn = name;
-    bool sortForwards = true;
+    bool sortForwards = true, rfm1Only = false;
 
     static constexpr int kStatusH = 22;
 

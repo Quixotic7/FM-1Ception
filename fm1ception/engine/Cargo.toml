@@ -19,6 +19,10 @@ serde_json = "1"
 sha2 = "0.10"
 tempfile = "3"
 
+[build-dependencies]
+# wasm3, the interpreter .rfm1 firmwares run on (third_party/wasm3)
+cc = "1"
+
 # Its own workspace, as upstream's plug-in crate is: the emulator's workspace stays untouched.
 [workspace]
 

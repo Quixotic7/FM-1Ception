@@ -96,7 +96,9 @@ void fm1e_view (const Fm1e*, uint16_t* lcd, float* leds, Fm1eStatus* status);
    ("FM-1_901"), the name it gives itself ("SHRUB V0.4" from its code, "FM-1 Stock V15" for a stock
    release; empty if neither) and a digest of the bytes (32 hex digits) that knows the file after a
    move or rename. Each NUL-terminated, cut to fit. 0: an FM-1 package; -1: not one (name: why, digest
-   still set) */
+   still set). An .rfm1 (a native firmware, run on wasm3) is a package too: its identity is
+   "rfm1:<id>", or "rfm1-fantasy:<id>" for a Fantasy CFW, and its name its manifest's ("Felucca 1.8.4");
+   one this engine cannot run is -1 (name: why, as "this firmware needs audio input ...") */
 int fm1e_probe_package (const uint8_t* pkg, size_t len, char* identity, size_t identityCap,
                         char* name, size_t nameCap, char* digest, size_t digestCap);
 
@@ -107,6 +109,26 @@ int fm1e_probe_package (const uint8_t* pkg, size_t len, char* identity, size_t i
    first), or -1 (msg: why none; NUL-terminated, cut to fit) */
 int fm1e_screenshots (const uint8_t* pkg, size_t len, const uint32_t* atMs, size_t n, uint16_t* lcd,
                       char* msg, size_t msgCap);
+
+/* An .rfm1's manifest as JSON: its rfm1 section's fields ("id", "name", "version", "license",
+   "source_url", "authors", "virtual" for a Fantasy CFW, "needs", "folders", ...), with "credits" (its
+   rfm1.credits section's text) and "memory_bytes". Returns the JSON's whole length (it may be more
+   than cap: call again with room), or -1 if it is no .rfm1 this engine runs (out: why, cut to fit).
+   Not NUL-terminated. Any thread */
+int64_t fm1e_rfm1_manifest (const uint8_t* pkg, size_t len, uint8_t* out, size_t cap);
+
+/* The shared folder Fantasy CFWs use (RemoteFM1/: audio, code/<id>, data/<id>), for every engine in
+   the process. Null or "": the default, ~/Music/RemoteFM1 (Documents\RemoteFM1 on Windows) */
+void fm1e_set_rfm1_folder (const char* path);
+/* the folder as it is now (UTF-8, not terminated); returns its length */
+size_t fm1e_rfm1_folder (uint8_t* out, size_t cap);
+
+/* The running firmware's own names for the panel's controls: a JSON array of 49 (0..7 the knobs
+   SELECT ALGO PRESETS K1..K4 MASTER; 8..21 the buttons FX SEL ENV LFO EDIT GLO HOME SAVE ARP SEQ PLAY
+   REC OCT- OCT+; 22..37 the white keys and 38..48 the black keys, low to high), null for the printed
+   name and "" for a control with no job; "[]" when it names none (every .fwsc). Returns the JSON's
+   whole length (it may be more than cap). Not NUL-terminated */
+size_t fm1e_labels (const Fm1e*, uint8_t* out, size_t cap);
 
 bool fm1e_push_midi (const Fm1e*, uint64_t frame, uint8_t b0, uint8_t b1, uint8_t b2, uint8_t len);
 bool fm1e_pop (const Fm1e*, float* lr);

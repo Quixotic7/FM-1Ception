@@ -149,9 +149,11 @@ public:
     /** What every engine shows under its screen (MENU > View), as bits:
           screensOnly    not the knobs' rows
           editButtons    the panel's twelve buttons in a row of their own, not a popover
-          largeKeyboard  the keys across the whole engine, not the mini keyboard */
-    enum ViewOption { screensOnly = 1, editButtons = 2, largeKeyboard = 4 };
-    static constexpr int kViewOptionsMask = 7;
+          largeKeyboard  the keys across the whole engine, not the mini keyboard
+          firmwareLabels the firmware's own names for the knobs, buttons and keys where it gives
+                         them (an .rfm1's), not the printed ones: in every layout, Hardware's too */
+    enum ViewOption { screensOnly = 1, editButtons = 2, largeKeyboard = 4, firmwareLabels = 8 };
+    static constexpr int kViewOptionsMask = 15;
     int getViewOptions() const noexcept { return viewOptions.load(); }
     bool hasViewOption (ViewOption o) const noexcept { return (viewOptions.load() & o) != 0; }
     void setViewOption (ViewOption o, bool on)

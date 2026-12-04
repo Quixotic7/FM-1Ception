@@ -104,10 +104,12 @@ pub struct View {
     /// frames the host found missing (the machine fell behind): all, and in the last second
     pub starved: u64,
     pub late: u64,
+    /// A cart's own names for the panel's controls (empty: none; see [`Cart::labels`]).
+    pub labels: Arc<Vec<Option<String>>>,
 }
 
 /// The flash sectors that differ from the package's.
-type Sectors = Vec<(u32, Vec<u8>)>;
+pub(crate) type Sectors = Vec<(u32, Vec<u8>)>;
 
 pub struct Shared {
     pub view: Mutex<View>,
@@ -205,6 +207,233 @@ fn restore_flash(soc: &mut Soc, sectors: &[(u32, Vec<u8>)]) {
     }
 }
 
+/// A firmware this thread runs that is not an FM-1 package: a native build in a host runtime
+/// (FM-1Ception's .rfm1 firmwares, on wasm3). The thread drives it as it drives the machine: the
+/// same MIDI timing, ring and view, a device millisecond at a time instead of a slice of cycles.
+pub trait Cart: Send {
+    /// One device millisecond; the stereo frames that fall due in it go onto `audio`.
+    fn step(&mut self, audio: &mut Vec<i16>);
+    /// Device milliseconds run since boot.
+    fn ms(&self) -> u64;
+    /// A panel action or a MIDI byte, as the machine's peripherals take them (Key, Enc, KeyVel,
+    /// Pressure, the MASTER pot's Adc channel 4, Midi).
+    fn apply(&mut self, a: &Action);
+    /// The screen (240 x 240 RGB565, host order) and the LEDs (lit fractions by matrix id, as
+    /// the machine's: a fully lit LED about 0.08).
+    fn view(&mut self, lcd: &mut [u16], leds: &mut [f32; 41]);
+    /// Stopped for good (it stops again straight after being powered on again).
+    fn halted(&self) -> bool;
+    /// The flash's 4 KB sectors that hold anything (they boot it again, over an erased flash).
+    fn sectors(&mut self) -> Sectors;
+    /// USB-MIDI from the plug-in's editor cable, and what the firmware sent back.
+    fn usb_in(&mut self, msg: &[u8]);
+    fn usb_out(&mut self) -> Vec<Vec<u8>>;
+    /// The firmware's own names for the panel: 49 slots (0..7 the knobs SELECT ALGO PRESETS
+    /// K1..K4 MASTER, 8..21 the buttons FX .. OCT+, 22..37 the white keys, 38..48 the black keys);
+    /// `None` the printed name, `Some("")` a control with no job. Empty: it names nothing.
+    fn labels(&self) -> Arc<Vec<Option<String>>>;
+    /// The rate the thread's ring plays at (the codec rate a slot is set to; `None`: 44.1 kHz).
+    fn set_frame_ns(&mut self, _frame_ns: Option<u64>) {}
+}
+
+/// A cart makes 44.1 kHz audio whatever the codec rate the slot is set to: at another rate its
+/// frames are resampled (linearly) to it, so its pitch holds.
+struct Paced {
+    cart: Box<dyn Cart>,
+    /// cart frames per ring frame (1: as made)
+    step: f64,
+    phase: f64,
+    prev: [i16; 2],
+    made: Vec<i16>,
+}
+
+impl Paced {
+    fn new(cart: Box<dyn Cart>, frame_ns: Option<u64>) -> Self {
+        let mut p = Paced { cart, step: 1.0, phase: 0.0, prev: [0; 2], made: Vec::new() };
+        p.set_frame_ns(frame_ns);
+        p
+    }
+}
+
+impl Cart for Paced {
+    fn step(&mut self, audio: &mut Vec<i16>) {
+        if self.step == 1.0 {
+            return self.cart.step(audio);
+        }
+        self.made.clear();
+        self.cart.step(&mut self.made);
+        for f in self.made.chunks_exact(2) {
+            while self.phase < 1.0 {
+                for ch in 0..2 {
+                    let (a, b) = (self.prev[ch] as f64, f[ch] as f64);
+                    audio.push((a + (b - a) * self.phase).round() as i16);
+                }
+                self.phase += self.step;
+            }
+            self.phase -= 1.0;
+            self.prev = [f[0], f[1]];
+        }
+    }
+    fn ms(&self) -> u64 {
+        self.cart.ms()
+    }
+    fn apply(&mut self, a: &Action) {
+        self.cart.apply(a)
+    }
+    fn view(&mut self, lcd: &mut [u16], leds: &mut [f32; 41]) {
+        self.cart.view(lcd, leds)
+    }
+    fn halted(&self) -> bool {
+        self.cart.halted()
+    }
+    fn sectors(&mut self) -> Sectors {
+        self.cart.sectors()
+    }
+    fn usb_in(&mut self, msg: &[u8]) {
+        self.cart.usb_in(msg)
+    }
+    fn usb_out(&mut self) -> Vec<Vec<u8>> {
+        self.cart.usb_out()
+    }
+    fn labels(&self) -> Arc<Vec<Option<String>>> {
+        self.cart.labels()
+    }
+    fn set_frame_ns(&mut self, frame_ns: Option<u64>) {
+        let step = RATE / sample_hz(frame_ns);
+        if step != self.step {
+            (self.step, self.phase) = (step, 0.0);
+        }
+    }
+}
+
+/// Makes a cart of a firmware that is not an FM-1 package: `None` if these bytes are not one.
+pub type CartLoader = fn(pkg: &[u8], sectors: &[(u32, Vec<u8>)]) -> Option<Result<Box<dyn Cart>, String>>;
+
+static CARTS: std::sync::OnceLock<CartLoader> = std::sync::OnceLock::new();
+
+/// Lets this process's engines run carts (FM-1Ception sets its .rfm1 host once).
+pub fn set_cart_loader(loader: CartLoader) {
+    let _ = CARTS.set(loader);
+}
+
+fn cart(pkg: &[u8], sectors: &[(u32, Vec<u8>)]) -> Option<Result<Box<dyn Cart>, String>> {
+    CARTS.get().and_then(|load| load(pkg, sectors))
+}
+
+/// What the thread runs: the emulated FM-1, or a cart.
+pub(crate) enum Core {
+    Arm(Machine),
+    Cart(Box<dyn Cart>),
+}
+
+impl Core {
+    fn boot(pkg: &[u8], sectors: &[(u32, Vec<u8>)], mhz: u64, lcd_timed: bool, frame_ns: Option<u64>) -> Result<Self, String> {
+        match cart(pkg, sectors) {
+            Some(c) => c.map(|c| Core::Cart(Box::new(Paced::new(c, frame_ns)))),
+            None => Machine::boot(pkg, sectors, mhz, lcd_timed, frame_ns).map(Core::Arm),
+        }
+    }
+
+    /// A cart has no save-state: it boots again from its flash (what an .rfm1 host keeps).
+    fn restore(pkg: &[u8], sectors: &[(u32, Vec<u8>)], state: &[u8], frame_ns: Option<u64>) -> Result<Self, String> {
+        match cart(pkg, sectors) {
+            Some(c) => c.map(|c| Core::Cart(Box::new(Paced::new(c, frame_ns)))),
+            None => Machine::restore(pkg, sectors, state, frame_ns).map(Core::Arm),
+        }
+    }
+
+    fn arm(&self) -> Option<&Machine> {
+        match self {
+            Core::Arm(m) => Some(m),
+            Core::Cart(_) => None,
+        }
+    }
+
+    fn board(&self) -> Board {
+        match self {
+            Core::Arm(m) => m.soc.board,
+            Core::Cart(_) => Board::Fm1,
+        }
+    }
+
+    fn halted(&self) -> bool {
+        match self {
+            Core::Arm(m) => m.halted,
+            Core::Cart(c) => c.halted(),
+        }
+    }
+
+    fn ms(&self) -> u64 {
+        match self {
+            Core::Arm(m) => m.soc.periph.ms(),
+            Core::Cart(c) => c.ms(),
+        }
+    }
+
+    fn apply(&mut self, a: &Action) {
+        match self {
+            Core::Arm(m) => m.soc.periph.apply(a),
+            Core::Cart(c) => c.apply(a),
+        }
+    }
+
+    /// A slice of the firmware's time, and the frames it made.
+    fn run(&mut self) -> Vec<i16> {
+        match self {
+            Core::Arm(m) => {
+                m.run(20_000);
+                std::mem::take(&mut m.soc.periph.audio)
+            }
+            Core::Cart(c) => {
+                let mut a = Vec::with_capacity(256);
+                c.step(&mut a);
+                a
+            }
+        }
+    }
+
+    fn changed_sectors(&mut self) -> Sectors {
+        match self {
+            Core::Arm(m) => m.changed_sectors(),
+            Core::Cart(c) => c.sectors(),
+        }
+    }
+
+    fn save_state(&mut self, pkg: &[u8]) -> Result<(Sectors, Vec<u8>), String> {
+        match self {
+            Core::Arm(m) => m.save_state(pkg),
+            Core::Cart(c) if c.halted() => Err("the firmware has stopped".into()),
+            Core::Cart(c) => Ok((c.sectors(), Vec::new())),
+        }
+    }
+
+    fn view(&mut self, v: &mut View) {
+        match self {
+            Core::Arm(mm) => {
+                v.lcd.copy_from_slice(&mm.soc.lcd.fb);
+                v.leds = if mm.soc.board == Board::Smk37 {
+                    let mut l = [0.0; 41];
+                    l[..fm1_soc::smk::NLED].copy_from_slice(&mm.soc.periph.smk.led_take());
+                    l
+                } else {
+                    mm.soc.periph.led_take()
+                };
+                v.pads = mm.soc.periph.smk.pads;
+                v.halted = mm.halted;
+                if !v.labels.is_empty() {
+                    v.labels = Arc::default();
+                }
+            }
+            Core::Cart(c) => {
+                c.view(&mut v.lcd, &mut v.leds);
+                v.pads = [0; 16];
+                v.halted = c.halted();
+                v.labels = c.labels();
+            }
+        }
+    }
+}
+
 struct Snapshot {
     pkg: Arc<Vec<u8>>,
     reply: mpsc::Sender<Result<Vec<crate::Sector>, String>>,
@@ -250,8 +479,11 @@ fn snapshots(pending: &mut Vec<Snapshot>, machine: Option<&Machine>, params: &cr
     });
 }
 
-fn drain_editor_usb(shared: &Shared, m: &mut Machine) {
-    let taken = m.soc.usb.midi_take();
+fn drain_editor_usb(shared: &Shared, core: &mut Core) {
+    let taken = match core {
+        Core::Arm(m) => m.soc.usb.midi_take(),
+        Core::Cart(c) => c.usb_out(),
+    };
     if taken.is_empty() {
         return;
     }
@@ -273,7 +505,7 @@ pub fn run(
     mut midi_in: rtrb::Consumer<Midi>,
     mut out: rtrb::Producer<[f32; 2]>,
 ) {
-    let mut m: Option<Machine> = None;
+    let mut m: Option<Core> = None;
     // the instant LCD unless the host's environment asks for the timed one (FM1_LCD_TIMED)
     let lcd_timed = fm1_soc::lcd_timed_from_env();
     let mut block = 1024usize;
@@ -304,13 +536,13 @@ pub fn run(
             let (c, prepared, loaded) = match c {
                 Cmd::Load { firmware, sectors, reply } => {
                     let sectors: Sectors = sectors.iter().map(|s| (s.at, s.data.to_vec())).collect();
-                    match Machine::boot(&firmware.pkg, &sectors, params.clock.value().mhz(), lcd_timed, params.audio.value().frame_ns()) {
+                    match Core::boot(&firmware.pkg, &sectors, params.clock.value().mhz(), lcd_timed, params.audio.value().frame_ns()) {
                         Ok(next) => (Cmd::Boot { pkg: firmware.pkg.clone(), sectors }, Some(next), Some((firmware, reply))),
                         Err(error) => { let _ = reply.send(Err(error)); continue; }
                     }
                 }
                 Cmd::Restore { pkg, sectors, state, reply } => {
-                    let restored = Machine::restore(&pkg, &sectors, &state, params.audio.value().frame_ns());
+                    let restored = Core::restore(&pkg, &sectors, &state, params.audio.value().frame_ns());
                     let _ = reply.send(restored.as_ref().map(|_| ()).map_err(Clone::clone));
                     (Cmd::Boot { pkg, sectors }, restored.ok(), None)
                 }
@@ -319,7 +551,7 @@ pub fn run(
             match c {
                 Cmd::Boot { pkg, sectors } => {
                     cancel_snapshots(&mut pending);
-                    m = prepared.or_else(|| Machine::boot(&pkg, &sectors, params.clock.value().mhz(), lcd_timed, params.audio.value().frame_ns()).ok());
+                    m = prepared.or_else(|| Core::boot(&pkg, &sectors, params.clock.value().mhz(), lcd_timed, params.audio.value().frame_ns()).ok());
                     active_pkg = m.as_ref().map(|_| pkg);
                     pot = u16::MAX;
                     let mut v = shared.view.lock().unwrap();
@@ -331,7 +563,7 @@ pub fn run(
                     speed_t = Instant::now();
                     speed_ms = 0;
                     busy = Duration::ZERO;
-                    v.board = m.as_ref().map_or(Board::Fm1, |m| m.soc.board);
+                    v.board = m.as_ref().map_or(Board::Fm1, Core::board);
                     saved = sectors;
                     due.clear();
                     editor_plugged = false;
@@ -347,15 +579,24 @@ pub fn run(
                 }
                 Cmd::Snapshot { pkg, reply } => {
                     if active_pkg.as_ref().is_some_and(|active| **active == *pkg) {
-                        if let Some(machine) = &m {
-                            let now = Instant::now();
-                            pending.push(Snapshot { pkg, reply, flash: machine.soc.flash.mem.clone(),
-                                started: now, quiet_since: now, polled: now });
+                        match &mut m {
+                            Some(Core::Arm(machine)) => {
+                                let now = Instant::now();
+                                pending.push(Snapshot { pkg, reply, flash: machine.soc.flash.mem.clone(),
+                                    started: now, quiet_since: now, polled: now });
+                            }
+                            // (a cart's flash is a plain image, settled between its calls)
+                            Some(Core::Cart(c)) => {
+                                let sectors = project_sectors(&c.sectors());
+                                *params.flash.lock().unwrap() = sectors.clone();
+                                let _ = reply.send(Ok(sectors));
+                            }
+                            None => {}
                         }
                     } else { let _ = reply.send(Err("firmware changed before export; try again".into())); }
                 }
                 Cmd::SaveState { reply } => {
-                    let saved_now = match (&m, &active_pkg) {
+                    let saved_now = match (&mut m, &active_pkg) {
                         (Some(machine), Some(pkg)) => machine.save_state(pkg),
                         _ => Err("no firmware is running".into()),
                     };
@@ -373,14 +614,14 @@ pub fn run(
                 Cmd::Pressure { id, vel } => apply(&mut m, Action::Pressure { id, vel }),
                 Cmd::Analog { idx, value } => apply(&mut m, Action::Adc { ch: idx, value: value.min(1023) }),
                 Cmd::Vel(us) => {
-                    if let Some(m) = m.as_mut() {
+                    if let Some(Core::Arm(m)) = m.as_mut() {
                         m.soc.periph.smk_vel_us = us;
                     }
                 }
                 Cmd::Block(b) => block = b,
                 Cmd::Record => record(&mut rec, &params),
-                Cmd::EditorMidi(msg) => {
-                    if let Some(mm) = m.as_mut() {
+                Cmd::EditorMidi(msg) => match m.as_mut() {
+                    Some(Core::Arm(mm)) => {
                         if !editor_plugged {
                             mm.soc.usb_plug();
                             editor_plugged = true;
@@ -389,7 +630,12 @@ pub fn run(
                             mm.soc.usb.midi_send(&msg);
                         }
                     }
-                }
+                    Some(Core::Cart(c)) => {
+                        editor_plugged = true;
+                        c.usb_in(&msg);
+                    }
+                    None => {}
+                },
             }
         }
         if HOLD.load(Ordering::Acquire) {
@@ -407,11 +653,11 @@ pub fn run(
         // with what the firmware wrote to its flash. A new codec rate only moves frame_ns: the
         // samples stay the same kind of frames, and the host's resample ratio follows.
         let mhz = params.clock.value().mhz();
-        if let (Some(mm), Some(pkg)) = (m.as_ref(), active_pkg.as_ref()) {
+        if let (Some(Core::Arm(mm)), Some(pkg)) = (m.as_ref(), active_pkg.as_ref()) {
             if mm.soc.periph.hz != mhz * 1_000_000 && pending.is_empty() {
                 let sectors = mm.changed_sectors();
                 if let Ok(next) = Machine::boot(pkg, &sectors, mhz, lcd_timed, frame_ns) {
-                    m = Some(next);
+                    m = Some(Core::Arm(next));
                     pot = u16::MAX;
                     due.clear();
                     let mut v = shared.view.lock().unwrap();
@@ -421,22 +667,22 @@ pub fn run(
                 }
             }
         }
-        if let Some(mm) = m.as_mut() {
-            if mm.soc.periph.frame_ns != frame_ns {
-                mm.soc.periph.frame_ns = frame_ns;
-            }
+        match m.as_mut() {
+            Some(Core::Arm(mm)) if mm.soc.periph.frame_ns != frame_ns => mm.soc.periph.frame_ns = frame_ns,
+            Some(Core::Cart(c)) => c.set_frame_ns(frame_ns),
+            _ => {}
         }
-        snapshots(&mut pending, m.as_ref(), &params, Instant::now());
+        snapshots(&mut pending, m.as_ref().and_then(Core::arm), &params, Instant::now());
         // the MASTER pot, a host parameter
         let p = (params.master.value() * 1023.0).round().clamp(0.0, 1023.0) as u16;
-        if p != pot && m.as_ref().is_some_and(|m| m.soc.board == Board::Fm1) {
+        if p != pot && m.as_ref().is_some_and(|m| m.board() == Board::Fm1) {
             pot = p;
             apply(&mut m, Action::Adc { ch: 4, value: p });
         }
         while let Ok(e) = midi_in.pop() {
             due.push_back(e);
         }
-        let Some(mm) = m.as_mut().filter(|m| !m.halted) else {
+        let Some(mm) = m.as_mut().filter(|m| !m.halted()) else {
             // nothing to run: silence, so the host's clock and ours stay together
             while out.slots() > 0 && rtrb_fill(&out) < lead {
                 let _ = out.push([0.0, 0.0]);
@@ -455,12 +701,11 @@ pub fn run(
             // The host takes no audio (a host that only shows the window, a track not playing):
             // the machine runs on in real time, as the device would, its audio dropped and not
             // counted, so the host's stamps still line up when it takes frames again.
-            let (t0, ms0) = *free.get_or_insert((Instant::now(), mm.soc.periph.ms()));
-            if mm.soc.periph.ms() - ms0 < t0.elapsed().as_millis() as u64 {
+            let (t0, ms0) = *free.get_or_insert((Instant::now(), mm.ms()));
+            if mm.ms() - ms0 < t0.elapsed().as_millis() as u64 {
                 let t1 = Instant::now();
-                mm.run(20_000);
+                mm.run();
                 busy += t1.elapsed();
-                mm.soc.periph.audio.clear();
             } else {
                 std::thread::sleep(Duration::from_millis(1));
             }
@@ -470,13 +715,12 @@ pub fn run(
             while due.front().is_some_and(|e| e.frame <= made) {
                 let e = due.pop_front().unwrap();
                 for &b in &e.bytes[..e.len as usize] {
-                    mm.soc.periph.apply(&Action::Midi { b });
+                    mm.apply(&Action::Midi { b });
                 }
             }
             let t0 = Instant::now();
-            mm.run(20_000);
+            let a = mm.run();
             busy += t0.elapsed();
-            let a = std::mem::take(&mut mm.soc.periph.audio);
             if let Some(w) = rec.as_mut() {
                 w.write(&a);
                 // a failed write or the size limit: the take ends here, and the window says why
@@ -495,18 +739,9 @@ pub fn run(
             last_view = Instant::now();
             params.rec.lock().unwrap().file = rec.as_ref().map(|w| (w.path.clone(), w.frames));
             let mut v = shared.view.lock().unwrap();
-            v.lcd.copy_from_slice(&mm.soc.lcd.fb);
-            v.leds = if mm.soc.board == Board::Smk37 {
-                let mut l = [0.0; 41];
-                l[..fm1_soc::smk::NLED].copy_from_slice(&mm.soc.periph.smk.led_take());
-                l
-            } else {
-                mm.soc.periph.led_take()
-            };
-            v.pads = mm.soc.periph.smk.pads;
-            v.halted = mm.halted;
+            mm.view(&mut v);
             if speed_t.elapsed() >= Duration::from_secs(1) {
-                let ms = mm.soc.periph.ms();
+                let ms = mm.ms();
                 // (the first second is the boot's: it runs flat out to fill the ring)
                 if speed_ms > 0 && busy > Duration::ZERO {
                     v.speed = ms.saturating_sub(speed_ms) as f32 / busy.as_secs_f32() / 1000.0;
@@ -558,9 +793,9 @@ fn record(rec: &mut Option<crate::wav::Wav>, params: &crate::Fm1Params) {
     r.msg = Some(msg);
 }
 
-fn apply(m: &mut Option<Machine>, a: Action) {
+fn apply(m: &mut Option<Core>, a: Action) {
     if let Some(m) = m.as_mut() {
-        m.soc.periph.apply(&a);
+        m.apply(&a);
     }
 }
 

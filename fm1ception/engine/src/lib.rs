@@ -23,6 +23,7 @@ mod savefile;
 mod wav;
 mod autosample;
 mod device;
+mod rfm1;
 mod wavetable;
 
 use engine::{Cmd, Midi, Shared, View};
@@ -248,6 +249,7 @@ pub struct Fm1e {
 unsafe impl Sync for Fm1e {}
 
 fn spawn() -> Fm1e {
+    engine::set_cart_loader(rfm1::load);
     let shared = Arc::new(Shared {
         view: Mutex::new(View {
             lcd: vec![0; 240 * 240],
@@ -259,6 +261,7 @@ fn spawn() -> Fm1e {
             speed: 0.0,
             starved: 0,
             late: 0,
+            labels: Default::default(),
         }),
         quit: Default::default(),
         editor_out: Mutex::default(),
@@ -406,7 +409,10 @@ impl Fm1e {
 
     fn load(&self, path: &std::path::Path) -> Result<String, String> {
         let current = self.params.firmware.lock().unwrap().clone();
-        let data = savefile::read_with_firmware(path, Some(&current))?;
+        let data = match read_rfm1(path)? {
+            Some(data) => data,
+            None => savefile::read_with_firmware(path, Some(&current))?,
+        };
         let firmware = data.firmware.clone();
         let sectors = data.sectors.clone();
         let (tx, rx) = mpsc::channel();
@@ -451,6 +457,34 @@ impl Fm1e {
             .unwrap_or_else(|_| Err("the file could not be read".into()));
         self.busy.store(false, Ordering::Release);
         result
+    }
+}
+
+/// An .rfm1 (a file that is a WebAssembly module) as a firmware with nothing in its flash yet,
+/// named by its manifest; `None` for any other file (a .fwsc or a .fm1save).
+fn read_rfm1(path: &std::path::Path) -> Result<Option<savefile::SaveData>, String> {
+    use std::io::Read;
+    let mut head = [0u8; 8];
+    let mut f = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    if f.read_exact(&mut head).is_err() || !rfm1::is_wasm(&head) {
+        return Ok(None);
+    }
+    let mut bytes = head.to_vec();
+    f.take(savefile::MAX_PACKAGE as u64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+    if bytes.len() > savefile::MAX_PACKAGE {
+        return Err("the .rfm1 is too large".into());
+    }
+    let checked = rfm1::probe(&bytes)?;
+    let name = rfm1_name(&checked.manifest);
+    Ok(Some(savefile::SaveData { firmware: Firmware { name, pkg: Arc::new(bytes) }, sectors: Vec::new() }))
+}
+
+/// "Felucca 1.8.4": an .rfm1's name and version, as its manifest gives them.
+fn rfm1_name(m: &rfm1::Manifest) -> String {
+    let name = if m.name.trim().is_empty() { &m.id } else { m.name.trim() };
+    match m.version.trim() {
+        "" => name.to_owned(),
+        v => format!("{name} {v}"),
     }
 }
 
@@ -891,7 +925,11 @@ pub unsafe extern "C" fn fm1e_screenshots(pkg: *const u8, len: usize, at_ms: *co
         return -1;
     }
     let (bytes, at) = (std::slice::from_raw_parts(pkg, len), std::slice::from_raw_parts(at_ms, n));
-    let result = std::panic::catch_unwind(|| screenshots(bytes, at, std::time::Duration::from_secs(30)))
+    let limit = std::time::Duration::from_secs(30);
+    let result = std::panic::catch_unwind(|| match rfm1::is_wasm(bytes) {
+        true => rfm1::screenshots(bytes, at, limit),
+        false => screenshots(bytes, at, limit),
+    })
         .unwrap_or_else(|_| Err("the firmware could not be run".into()));
     match result {
         Ok(shots) => {
@@ -907,6 +945,72 @@ pub unsafe extern "C" fn fm1e_screenshots(pkg: *const u8, len: usize, at_ms: *co
     }
 }
 
+/// An .rfm1's manifest as JSON (its `rfm1` section's fields, with "credits": the `rfm1.credits`
+/// section's text, and "memory_bytes"), for the library's info; -1 if these bytes are not an .rfm1
+/// this host can run (`out`: why). Returns the JSON's whole length, which may be more than `cap`.
+/// Pure: any thread.
+///
+/// # Safety
+/// `pkg` readable for `len` bytes; `out` writable for `cap` bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_rfm1_manifest(pkg: *const u8, len: usize, out: *mut u8, cap: usize) -> i64 {
+    let bytes = if pkg.is_null() { &[][..] } else { std::slice::from_raw_parts(pkg, len) };
+    let checked = std::panic::catch_unwind(|| rfm1::probe(bytes)).unwrap_or_else(|_| Err("not an .rfm1".into()));
+    let json = match &checked {
+        Ok(c) => {
+            let mut v = serde_json::to_value(&c.manifest).unwrap_or_default();
+            if let Some(o) = v.as_object_mut() {
+                o.insert("credits".into(), c.credits.clone().unwrap_or_default().into());
+                o.insert("memory_bytes".into(), c.memory.into());
+            }
+            v.to_string()
+        }
+        Err(why) => why.clone(),
+    };
+    copy_out(json.as_bytes(), out, cap);
+    if checked.is_ok() { json.len() as i64 } else { -1 }
+}
+
+/// The shared folder Fantasy CFWs (.rfm1s that ask for `fs1`) read and write: RemoteFM1/'s audio,
+/// code/<id> and data/<id>. Null or "": the default, ~/Music/RemoteFM1 (Documents\RemoteFM1 on
+/// Windows), where FM1VST keeps it. For every engine in the process, from the next request on.
+///
+/// # Safety
+/// `path` NUL-terminated UTF-8, or null.
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_set_rfm1_folder(path: *const c_char) {
+    rfm1::folder::set_root(path_of(path).filter(|p| !p.as_os_str().is_empty()));
+}
+
+/// The shared folder as it is now (UTF-8, not terminated); returns its length.
+///
+/// # Safety
+/// `out` writable for `cap` bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_rfm1_folder(out: *mut u8, cap: usize) -> usize {
+    copy_out(rfm1::folder::root().to_string_lossy().as_bytes(), out, cap)
+}
+
+/// The running firmware's own names for the panel's controls, as a JSON array of 49 (0..7 the
+/// knobs SELECT ALGO PRESETS K1..K4 MASTER, 8..21 the buttons FX SEL ENV LFO EDIT GLO HOME SAVE ARP
+/// SEQ PLAY REC OCT- OCT+, 22..37 the white keys, 38..48 the black keys, low to high): null for the
+/// printed name, "" for a control with no job. "[]" when it names nothing (every FM-1 package).
+/// Returns the JSON's whole length, which may be more than `cap`.
+///
+/// # Safety
+/// `e` a live handle; `out` writable for `cap` bytes (or null).
+#[no_mangle]
+pub unsafe extern "C" fn fm1e_labels(e: *const Fm1e, out: *mut u8, cap: usize) -> usize {
+    let labels = (&*e).shared.view.lock().unwrap().labels.clone();
+    let json = serde_json::to_string(&*labels).unwrap_or_else(|_| "[]".into());
+    copy_out(json.as_bytes(), out, cap);
+    json.len()
+}
+
+/// The identity fm1e_probe_package gives an .rfm1: these, then its manifest's id.
+const RFM1: &str = "rfm1:";
+const RFM1_FANTASY: &str = "rfm1-fantasy:";
+
 /// What the firmware library shows of a package without booting it.
 #[derive(Debug, Default, PartialEq)]
 struct Probe {
@@ -915,6 +1019,11 @@ struct Probe {
 }
 
 fn probe(pkg: &[u8]) -> Result<Probe, String> {
+    if rfm1::is_wasm(pkg) {
+        let c = rfm1::probe(pkg)?;
+        let kind = if c.manifest.fantasy { RFM1_FANTASY } else { RFM1 };
+        return Ok(Probe { identity: format!("{kind}{}", c.manifest.id), name: rfm1_name(&c.manifest) });
+    }
     let u = fm1_soc::fwsc::unpack(pkg)?;
     let name = stock_name(&u.identity).or_else(|| banner(&u.xip)).unwrap_or_default();
     Ok(Probe { identity: u.identity, name })
@@ -1018,6 +1127,30 @@ mod tests {
         assert_eq!(banner(code).as_deref(), Some("SHRUB V0.4"));
         assert_eq!(banner(b"\x7fMy Synth v1.2.3\0").as_deref(), Some("My Synth v1.2.3"));
         assert_eq!(banner(b"OpenRB-338\0RB338 CRASH\0"), None);
+        assert!(probe(&[0; 4096]).is_err());
+    }
+
+    /// FM1C_TEST_RFM1=path/to.rfm1 cargo test --release an_rfm1 -- --nocapture
+    #[test]
+    fn an_rfm1_probes_loads_and_screenshots() {
+        let Some(path) = std::env::var_os("FM1C_TEST_RFM1") else { return eprintln!("(set FM1C_TEST_RFM1)") };
+        let path = std::path::PathBuf::from(path);
+        let bytes = std::fs::read(&path).unwrap();
+        let p = probe(&bytes).unwrap();
+        assert!(p.identity.starts_with(RFM1) || p.identity.starts_with(RFM1_FANTASY), "{}", p.identity);
+        let data = read_rfm1(&path).unwrap().expect("read as an .rfm1");
+        assert_eq!(data.firmware.name, p.name);
+        assert!(data.sectors.is_empty());
+        let shots = rfm1::screenshots(&bytes, &[500, 1500], std::time::Duration::from_secs(30)).unwrap();
+        let lit = shots[1].iter().filter(|&&px| px != 0).count();
+        eprintln!("{} ({}): {lit} pixels lit at 1.5 s", p.name, p.identity);
+        assert!(lit > 0, "it draws");
+        let mut out = vec![0u8; 1 << 16];
+        let n = unsafe { fm1e_rfm1_manifest(bytes.as_ptr(), bytes.len(), out.as_mut_ptr(), out.len()) };
+        assert!(n > 0);
+        let v: serde_json::Value = serde_json::from_slice(&out[..n as usize]).unwrap();
+        assert!(v["id"].is_string() && v["credits"].is_string());
+        // a .fwsc-shaped file is no .rfm1
         assert!(probe(&[0; 4096]).is_err());
     }
 

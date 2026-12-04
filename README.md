@@ -45,12 +45,36 @@ you would install on a real FM-1:
   than the community firmwares: on an Apple silicon Mac it runs at about half of real time while
   a note sounds, so expect dropouts. It also listens on MIDI channel 2 (see [MIDI](#midi)).
 
+### Native firmwares (.rfm1)
+
+An `.rfm1` is a firmware built for a computer rather than for the FM-1's chip: a WebAssembly
+module in [RemoteFM1's format](https://github.com/Quixotic7/remotefm1format), the one RemoteFM1's
+site and iOS app run. FM-1Ception runs them on [wasm3](https://github.com/wasm3/wasm3) instead of
+emulating an FM-1, so they cost a fraction of an emulated firmware's CPU, and they load, save
+presets, take MIDI and fill the library just as a `.fwsc` does.
+
+- **From the Cloud:** the Firmware Library's **CLOUD RFM1** tab lists them, and only them, from the
+  same feeds RemoteFM1 uses: [remotefm1.com's catalog](https://remotefm1.com/catalog.json), the
+  [RemoteFM1FW](https://github.com/Quixotic7/RemoteFM1FW) release they are published in, and its
+  cards (the link at the bar's middle opens RemoteFM1FW's catalog). **CLOUD** keeps to the `.fwsc`s,
+  so a firmware built both ways is one row on each tab. A download has to match the size and
+  SHA-256 its feed lists.
+- **Fantasy CFWs** (FORMAT says **Fantasy CFW**, ElastiCat among them) run only in hosts: they
+  get more memory and a shared folder for their samples and data. It is
+  `~/Music/RemoteFM1` (`Documents\RemoteFM1` on Windows), where FM1VST keeps it too. Put samples
+  in its `audio` folder, or pick another with **MENU › RemoteFM1 › Fantasy CFW Folder**.
+- **Firmware Labels** (**MENU › View**, off by default): an `.rfm1` can name its knobs, buttons
+  and keys for what they do now. With this on they're drawn with those names (amber on the knobs),
+  in every layout, Hardware's front panel included.
+
+Firmwares that need audio input (`ain1`) are refused for now.
+
 ## Using it
 
 ### Loading a firmware
 
 Click **OPEN BROWSER** on an empty engine's screen to pick one from the Firmware Library (or
-**LOAD FIRMWARE** under it for a file dialog), drop a `.fwsc` or `.fm1save` file onto the engine,
+**LOAD FIRMWARE** under it for a file dialog), drop a `.fwsc`, `.rfm1` or `.fm1save` file onto the engine,
 or use **MENU › Firmware Library** or **MENU › Load Firmware**. The firmware, and everything it has saved to its flash
 (patches, settings, samples), is stored in your project, so the song reopens with the same sounds.
 
@@ -134,7 +158,7 @@ play it. Select another engine and the FM-1 follows. It works with the plugin's 
 2. Connect it over USB, or over Bluetooth MIDI once it is paired with the computer (on a Mac:
    Audio MIDI Setup's MIDI Studio, its Bluetooth button). Bluetooth carries a few KB/s, so a moving screen
    updates in steps there.
-3. That's it: FM-1Ception finds it by itself. **MENU › RemoteFM1 Panel** shows whether it is
+3. That's it: FM-1Ception finds it by itself. **MENU › RemoteFM1** shows whether it is
    connected, over which link and to which engine, and turns the feature off or on.
 
 - **Keys** reach the firmware as the FM-1's own keys, with how hard you played them (RemoteFM1
@@ -226,7 +250,9 @@ build/FM1CeptionTests_artefacts/Release/FM1CeptionTests path/to/firmware.fwsc
 
 Without an argument it uses `$FM1C_TEST_FIRMWARE`, or looks in `~/Documents/FM1/`. With
 `--snapshot DIR` it renders the editor to PNGs instead (that's where the pictures here come from).
-Set `FM1C_TEST_NETWORK=1` to also fetch the real firmware lists over HTTPS.
+Set `FM1C_TEST_NETWORK=1` to also fetch the real firmware lists over HTTPS, and
+`FM1C_TEST_RFM1=path/to.rfm1` to download, scan and boot a native firmware too (the engine's
+own `cargo test` takes the same variable).
 
 ## How it's put together
 
@@ -236,6 +262,11 @@ Set `FM1C_TEST_NETWORK=1` to also fetch the real firmware lists over HTTPS.
   and its plugin's engine thread, straight out of `crates/`, and exposes them to C++ through a C
   API (`engine/include/fm1ception_engine.h`). Each engine runs on its own high-priority thread
   and talks to the audio thread through lock-free ring buffers.
+- **`fm1ception/engine/src/rfm1/`** is the `.rfm1` host, written from RemoteFM1's format
+  documents: it checks a module's manifest, imports and memory, runs it on wasm3 (vendored,
+  unmodified, in `engine/third_party/wasm3`) and serves a Fantasy CFW's shared folder. The engine
+  thread drives it as it drives an emulated FM-1, through the `Cart` trait in
+  `crates/fm1-plugin/src/engine.rs`.
 - **`fm1ception/Source/`** is the JUCE plugin: the processor (engines, MIDI routing, mixing,
   state), the editor, and `EngineView`, which draws one FM-1.
 - **`fm1ception/Source/RemoteFM1Link`** makes an FM-1 running RemoteFM1 the selected engine's
@@ -254,6 +285,9 @@ License 2.0 file by file (its [README](fm1ception/ThirdParty/libremotefm1/README
 The plugin is built with [JUCE](https://juce.com), which is dual licensed under AGPLv3 and a
 commercial licence. If you distribute binaries you build from this code, you need to meet JUCE's
 terms as well, either by releasing under the AGPLv3 or by holding a JUCE licence.
+
+[wasm3](https://github.com/wasm3/wasm3) is MIT licensed (see
+[its LICENSE](fm1ception/engine/third_party/wasm3/LICENSE)).
 
 Firmwares belong to their authors and are not part of this repository. FM-1 is a product of
 M-VAVE; this project isn't affiliated with or endorsed by M-VAVE.

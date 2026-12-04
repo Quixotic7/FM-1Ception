@@ -30,7 +30,7 @@ public:
         r.rootThere = root.isDirectory();
         if (r.rootThere)
         {
-            for (const auto& entry : juce::RangedDirectoryIterator (root, true, juce::String ("*") + kSuffix,
+            for (const auto& entry : juce::RangedDirectoryIterator (root, true, kWildcard,
                                                                      juce::File::findFiles | juce::File::ignoreHiddenFiles,
                                                                      juce::File::FollowSymlinks::noCycles))
             {
@@ -222,6 +222,9 @@ std::pair<juce::String, juce::String> FirmwareLibrary::splitVersion (const juce:
 
 std::pair<juce::String, juce::String> FirmwareLibrary::Item::ownName() const
 {
+    // (an .rfm1's manifest names it: "Felucca 1.8.4")
+    if (isRfm1() && parsedName.isNotEmpty())
+        return splitVersion (parsedName);
     const auto fromFile = splitVersion (file.getFileNameWithoutExtension().replaceCharacter ('_', ' '));
     if (parsedName.isNotEmpty())
     {
@@ -319,7 +322,9 @@ void FirmwareLibrary::load()
     windowState = v["window"].toString();
     columns = v["columns"].toString();
     cloudColumns = v["cloudColumns"].toString();
-    cloudShown = v["browse"].toString() == "cloud";
+    const auto browse = v["browse"].toString();
+    cloudShown = browse == "cloud" || browse == "cloud-rfm1";
+    rfm1Shown = browse == "cloud-rfm1";
     infoShown = ! v.hasProperty ("info") || (bool) v["info"];
     tilesShown = v["view"].toString() == "tiles";
     if (const auto* list = v["items"].getArray())
@@ -441,7 +446,7 @@ void FirmwareLibrary::save()
     top->setProperty ("columns", columns);
     if (cloudColumns.isNotEmpty())
         top->setProperty ("cloudColumns", cloudColumns);
-    top->setProperty ("browse", cloudShown ? "cloud" : "local");
+    top->setProperty ("browse", ! cloudShown ? "local" : rfm1Shown ? "cloud-rfm1" : "cloud");
     top->setProperty ("info", infoShown);
     top->setProperty ("view", tilesShown ? "tiles" : "table");
     top->setProperty ("items", list);

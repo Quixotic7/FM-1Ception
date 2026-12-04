@@ -12,7 +12,7 @@
          ./FM1CeptionTests --snapshot DIR [firmware.fwsc]   (the editor as PNGs)
          ./FM1CeptionTests --export-presets LIBRARY.json Source/CategoryPresets.cpp
          ./FM1CeptionTests --cloud-status SUPPORT_DIR [id...]   (the Cloud's statuses, from a copy)
-         ./FM1CeptionTests --library-shot SUPPORT_DIR OUT.png [tiles|table] [category] [w] [h]
+         ./FM1CeptionTests --library-shot SUPPORT_DIR OUT.png [tiles|table|cloud|cloud-rfm1] [category|search] [w] [h]
 */
 
 #include <JuceHeader.h>
@@ -231,7 +231,8 @@ int snapshots (const juce::File& dir, const juce::File& fw)
     {
         p.setNumEngines (n);
         p.setViewLayout (layout);
-        for (const auto o : { FM1CeptionProcessor::screensOnly, FM1CeptionProcessor::editButtons, FM1CeptionProcessor::largeKeyboard })
+        for (const auto o : { FM1CeptionProcessor::screensOnly, FM1CeptionProcessor::editButtons, FM1CeptionProcessor::largeKeyboard,
+                                FM1CeptionProcessor::firmwareLabels })
             p.setViewOption (o, (options & o) != 0);
         p.setSelected (n > 1 ? 2 : 0);
         for (int i = 0; i < n; ++i)
@@ -277,6 +278,9 @@ int snapshots (const juce::File& dir, const juce::File& fw)
     shoot (1, 492, 660, "one-screen-large-keys.png", V::ViewLayout::tiled, V::screensOnly | V::largeKeyboard);
     shoot (4, 1000, 728, "four-hardware.png", V::ViewLayout::hardware, V::editButtons);
     shoot (2, 1000, 728, "two-hardware-blank.png", V::ViewLayout::hardware);
+    // (an .rfm1 names its controls: MENU > View > Firmware Labels)
+    shoot (1, 492, 882, "one-labels.png", V::ViewLayout::tiled, V::editButtons | V::largeKeyboard | V::firmwareLabels);
+    shoot (1, 1000, 728, "one-hardware-labels.png", V::ViewLayout::hardware, V::firmwareLabels);
 
     // the firmware library, with a few firmwares rated, sorted and one with a source URL
     {
@@ -485,8 +489,8 @@ int cloudStatus (const juce::File& support, const juce::StringArray& filter)
     const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fm1c-cloud-status");
     tmp.deleteRecursively();
     tmp.createDirectory();
-    for (const auto* name : { "FirmwareLibrary.json", "CloudCatalog.json", "CloudCatalog-2.json", "CloudCatalog-hub.json",
-                              "CloudCatalog-failures.json" })
+    for (const auto* name : { "FirmwareLibrary.json", "CloudCatalog.json", "CloudCatalog-2.json", "CloudCatalog-3.json",
+                              "CloudCatalog-4.json", "CloudCatalog-5.json", "CloudCatalog-hub.json", "CloudCatalog-failures.json" })
         support.getChildFile (name).copyFileTo (tmp.getChildFile (name));
     {
         FirmwareLibrary lib (tmp.getChildFile ("FirmwareLibrary.json"));
@@ -541,8 +545,8 @@ int libraryShot (const juce::File& support, const juce::File& png, const juce::S
     const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fm1c-library-view");
     tmp.deleteRecursively();
     tmp.createDirectory();
-    for (const auto* name : { "FirmwareLibrary.json", "CloudCatalog.json", "CloudCatalog-2.json", "CloudCatalog-hub.json",
-                              "CloudCatalog-failures.json" })
+    for (const auto* name : { "FirmwareLibrary.json", "CloudCatalog.json", "CloudCatalog-2.json", "CloudCatalog-3.json",
+                              "CloudCatalog-4.json", "CloudCatalog-5.json", "CloudCatalog-hub.json", "CloudCatalog-failures.json" })
         support.getChildFile (name).copyFileTo (tmp.getChildFile (name));
     {
         FirmwareLibrary lib (tmp.getChildFile ("FirmwareLibrary.json"));
@@ -559,13 +563,16 @@ int libraryShot (const juce::File& support, const juce::File& png, const juce::S
         engines.load = [] (int, const juce::File&) {};
         LibraryView v (lib, engines, &cloud, &screens);
         v.setSize (width, height);
-        if (view == "cloud")
+        if (view == "cloud" || view == "cloud-rfm1")
         {
-            // the Cloud, searched for `category`, its first row in the info panel
-            v.showCloud (true);
+            // the Cloud (CLOUD, or CLOUD RFM1), searched for `category`, its first row in the info panel
+            v.showTab (view == "cloud" ? LibraryView::Tab::cloud : LibraryView::Tab::cloudRfm1);
             v.showInfo (true);
+            cloud.waitForIdle (120000);
+            lib.dispatchPendingMessages();
             if (auto* c = v.cloudView())
             {
+                c->refill();
                 c->setSearch (category);
                 if (c->numRows() > 0)
                     v.infoPanel().show (v.infoOf (c->entryAt (0)));
@@ -579,7 +586,7 @@ int libraryShot (const juce::File& support, const juce::File& png, const juce::S
             v.sortBy (LibraryView::dateAdded, false);
         }
         write (v.createComponentSnapshot (v.getLocalBounds(), true, 2.0f));
-        std::cout << "wrote " << png.getFullPathName() << " (" << (view == "cloud" && v.cloudView() != nullptr ? v.cloudView()->numRows() : v.numRows())
+        std::cout << "wrote " << png.getFullPathName() << " (" << (view.startsWith ("cloud") && v.cloudView() != nullptr ? v.cloudView()->numRows() : v.numRows())
                   << " shown)" << std::endl;
     }
     tmp.deleteRecursively();
@@ -790,7 +797,7 @@ int remoteLive (int seconds, const juce::Array<juce::File>& firmwares)
     }
     p.setSelected (0);
     auto& link = p.remoteLink();
-    std::cout << "link " << (link.isEnabled() ? "on" : "OFF (MENU > RemoteFM1 Panel)") << std::endl;
+    std::cout << "link " << (link.isEnabled() ? "on" : "OFF (MENU > RemoteFM1)") << std::endl;
 
     juce::AudioBuffer<float> buf (2, kBlock);
     const auto t0 = juce::Time::getMillisecondCounterHiRes();
@@ -1886,6 +1893,15 @@ int main (int argc, char** argv)
             view.setSize (1000, 400);
             view.showCloud (true);
             check (view.isCloudShown() && lib.isCloudShown() && view.cloudView() != nullptr, "LOCAL | CLOUD shows the Cloud");
+            const int fwscRows = view.cloudView()->numRows();
+            view.showTab (LibraryView::Tab::cloudRfm1);
+            check (view.isCloudShown() && view.isRfm1Shown() && lib.isRfm1Shown() && view.cloudView()->numRows() == 0,
+                   "CLOUD RFM1 lists only .rfm1s (this list has none)");
+            lib.flush();
+            check (FirmwareLibrary (tmp.getChildFile ("library.json")).isRfm1Shown(), "and the library remembers the tab");
+            view.showTab (LibraryView::Tab::cloud);
+            check (! view.isRfm1Shown() && ! lib.isRfm1Shown() && fwscRows > 0 && view.cloudView()->numRows() == fwscRows,
+                   "CLOUD lists its .fwscs again");
             view.showCloud (false);
             check (! view.isCloudShown() && ! lib.isCloudShown(), "and back");
             LibraryView none (lib, engines);
@@ -1926,6 +1942,190 @@ int main (int argc, char** argv)
                                          + (failed.isEmpty() ? juce::String() : ", not\n      " + failed.joinIntoString ("\n      ")));
         }
         tmp.deleteRecursively();
+    }
+
+    std::cout << "\n=== native firmwares (.rfm1) ===" << std::endl;
+    {
+        using Entry = CloudCatalog::Entry;
+        using Category = FirmwareLibrary::Category;
+        auto in = [] (const std::vector<Entry>& v, const juce::String& id) -> const Entry*
+        {
+            for (const auto& e : v)
+                if (e.id == id)
+                    return &e;
+            return nullptr;
+        };
+        const auto shaA = juce::String::repeatedString ("ab", 32), shaB = juce::String::repeatedString ("CD", 32);
+        juce::String error;
+        std::vector<Entry> site, release, cards, fwsc, notSite;
+        check (CloudCatalog::parse (R"({ "fwCatalog": {}, "firmwares": [
+                   { "id": "felucca", "name": "Felucca", "version": "1.8.4", "author": "H", "authorFull": "Leo K", "category": "Synth",
+                     "what": "The base", "repo": "hugelton/Felucca", "image": "img/tiles/felucca.png", "editor": "https://e.io/",
+                     "rfm1": { "file": "fw/rfm1/felucca-1.8.4.rfm1", "sha256": ")" + shaA + R"(", "size": 1000, "version": "1.8.4" } },
+                   { "id": "elasticat", "name": "ElastiCat", "version": "0.6.101",
+                     "rfm1": { "file": "fw/rfm1/elasticat-0.6.101.rfm1", "sha256": ")" + shaA + R"(", "size": 10, "virtual": true } },
+                   { "id": "emuonly", "name": "Emu Only", "emu": { "pkg": "https://x.io/e.fwsc" } } ] })",
+                                    site, error, juce::URL ("https://example.com/catalog.json")),
+               "RemoteFM1's catalog reads " + error);
+        const auto* fel = in (site, "rfm1/felucca");
+        const auto* cat = in (site, "rfm1/elasticat");
+        check (site.size() == 2 && fel != nullptr && cat != nullptr && in (site, "rfm1/emuonly") == nullptr,
+               "its firmwares with an .rfm1 are rows of their own, \"rfm1/<id>\"");
+        check (fel != nullptr && fel->rfm1 && ! fel->fantasy && fel->package == "https://example.com/fw/rfm1/felucca-1.8.4.rfm1"
+                   && fel->sha256 == shaA && fel->size == 1000 && fel->version == "1.8.4" && fel->author == "Leo K"
+                   && fel->category == Category::synth && fel->card == "https://example.com/img/tiles/felucca.png"
+                   && fel->repo == "https://github.com/hugelton/Felucca" && fel->fileName() == "Felucca 1.8.4.rfm1",
+               "a row has its file and artwork beside the catalog, its size and checksum, and is saved as an .rfm1");
+        check (cat != nullptr && cat->fantasy && cat->formatName() == "Fantasy CFW" && fel != nullptr && fel->formatName() == "RFM1 native",
+               "a Fantasy CFW (\"virtual\") says so");
+
+        check (CloudCatalog::parse (R"({ "tag_name": "current", "assets": [
+                   { "name": "felucca-1.8.4.rfm1", "size": 1000, "digest": "sha256:)" + shaA + R"(", "browser_download_url": "https://gh.io/felucca-1.8.4.rfm1" },
+                   { "name": "elasticat-0.6.103.rfm1", "size": 20, "digest": "sha256:)" + shaB + R"(", "browser_download_url": "https://gh.io/elasticat-0.6.103.rfm1" },
+                   { "name": "after_images-3.10.rfm1", "size": 30, "digest": "sha256:)" + shaA + R"(", "browser_download_url": "https://gh.io/after_images-3.10.rfm1" },
+                   { "name": "SHA256SUMS", "size": 5, "browser_download_url": "https://gh.io/SHA256SUMS" } ] })", release, error)
+                   && release.size() == 3 && in (release, "rfm1/after_images") != nullptr
+                   && in (release, "rfm1/after_images")->name == "After Images" && in (release, "rfm1/after_images")->version == "3.10"
+                   && in (release, "rfm1/elasticat")->sha256 == shaB.toLowerCase(),
+               "the RemoteFM1FW release reads: its .rfm1 assets, named <id>-<version>, with GitHub's digests");
+        check (CloudCatalog::parse (R"({ "schema": 1, "firmwares": {
+                   "after_images": { "what": "Echoes", "author": "Ana", "category": "Drums", "image": "images/after_images.webp" },
+                   "ghost": { "what": "No .rfm1 of it anywhere" } } })", cards, error,
+                                    juce::URL ("https://raw.example.com/catalog/catalog.json"))
+                   && cards.size() == 2,
+               "its cards read");
+        CloudCatalog::parse (R"({ "firmwares": [
+            { "id": "felucca", "name": "Felucca", "version": "1.5", "repo": "https://github.com/hugelton/Felucca", "package": "https://y.io/felucca-1.5.fwsc" } ] })",
+                             fwsc, error);
+
+        auto merged = CloudCatalog::merge ({ fwsc, site, release, cards });
+        const auto* asFwsc = in (merged, "felucca");
+        const auto* asRfm1 = in (merged, "rfm1/felucca");
+        const auto* newer = in (merged, "rfm1/elasticat");
+        const auto* carded = in (merged, "rfm1/after_images");
+        check (merged.size() == 4 && asFwsc != nullptr && ! asFwsc->rfm1 && asFwsc->package == "https://y.io/felucca-1.5.fwsc"
+                   && asRfm1 != nullptr && asRfm1->package.endsWith ("felucca-1.8.4.rfm1"),
+               "a firmware's .fwsc and its .rfm1 stay rows of their own: one is never the other's package");
+        check (newer != nullptr && newer->version == "0.6.103" && newer->package == "https://gh.io/elasticat-0.6.103.rfm1"
+                   && newer->size == 20 && newer->sha256 == shaB.toLowerCase() && newer->fantasy && newer->name == "ElastiCat",
+               "the release's newer build replaces the site's, which still names it and says it is a Fantasy CFW");
+        check (carded != nullptr && carded->about == "Echoes" && carded->author == "Ana" && carded->category == Category::drums
+                   && carded->card == "https://raw.example.com/catalog/images/after_images.webp" && in (merged, "rfm1/ghost") == nullptr,
+               "a card fills in a firmware the site has yet to list; one with no .rfm1 is no row");
+
+        {
+            // the site's own id may drop the underscores its file keeps ("basssomething2", bass_something_2-0.9.5.rfm1)
+            std::vector<Entry> oddSite, oddRelease;
+            CloudCatalog::parse (R"({ "fwCatalog": {}, "firmwares": [
+                { "id": "basssomething2", "name": "Bass Something 2", "author": "John Brown", "beta": true,
+                  "rfm1": { "file": "fw/rfm1/bass_something_2-0.9.5.rfm1", "sha256": ")" + shaA + R"(", "size": 40, "version": "0.9.5" } } ] })",
+                                 oddSite, error, juce::URL ("https://example.com/catalog.json"));
+            CloudCatalog::parse (R"({ "tag_name": "current", "assets": [
+                { "name": "bass_something_2-0.9.5.rfm1", "size": 40, "digest": "sha256:)" + shaA + R"(",
+                  "browser_download_url": "https://gh.io/bass_something_2-0.9.5.rfm1" } ] })", oddRelease, error);
+            const auto one = CloudCatalog::merge ({ oddSite, oddRelease });
+            check (one.size() == 1 && one[0].id == "rfm1/bass_something_2" && one[0].author == "John Brown" && one[0].name == "Bass Something 2",
+                   "a firmware the site and the release name differently is one row, keyed by its file");
+        }
+
+        CloudCatalog::HubIndex hub;
+        hub["felucca"] = { "https://hub.io/felucca-1.6.fwsc", "1.6", shaB, "Felucca", "", "", "https://github.com/hugelton/Felucca", "", Category::synth };
+        CloudCatalog::applyHub (merged, hub);
+        check (in (merged, "rfm1/felucca")->package.endsWith ("felucca-1.8.4.rfm1") && in (merged, "rfm1/felucca")->hub.isEmpty()
+                   && in (merged, "felucca")->package == "https://hub.io/felucca-1.6.fwsc",
+               "the Hub's packages are .fwsc: an .rfm1's row keeps its own");
+
+        // with a real .rfm1: $FM1C_TEST_RFM1
+        const juce::File cart (juce::SystemStats::getEnvironmentVariable ("FM1C_TEST_RFM1", {}));
+        if (! cart.existsAsFile())
+        {
+            std::cout << "  (set FM1C_TEST_RFM1 to an .rfm1 for the library, Cloud and engine checks)" << std::endl;
+        }
+        else
+        {
+            const auto p = FirmwareLibrary::probe (cart);
+            check (p.isPackage && FirmwareLibrary::isRfm1Identity (p.identity) && p.name.isNotEmpty() && p.digest.length() == 32,
+                   "the library reads " + cart.getFileName() + ": " + p.identity + ", \"" + p.name + "\"");
+
+            const auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("fm1c-rfm1-test");
+            tmp.deleteRecursively();
+            const auto folder = tmp.getChildFile ("Firmwares"), served = tmp.getChildFile ("served");
+            folder.createDirectory();
+            served.createDirectory();
+            cart.copyFileTo (served.getChildFile ("cart.rfm1"));
+            const auto sha = p.digest + juce::String::repeatedString ("0", 32);   // (the first half is what is checked)
+            const auto url = juce::URL (served.getChildFile ("cart.rfm1")).toString (false);
+            const auto listFile = tmp.getChildFile ("catalog.json");
+            listFile.replaceWithText (R"({ "fwCatalog": {}, "firmwares": [
+                { "id": "good", "name": "Good", "version": "1", "rfm1": { "url": ")" + url + R"(", "sha256": ")" + sha + R"(", "size": )"
+                    + juce::String (cart.getSize()) + R"( } },
+                { "id": "short", "name": "Short", "version": "1", "rfm1": { "url": ")" + url + R"(", "sha256": ")" + sha + R"(", "size": 12 } },
+                { "id": "other", "name": "Other", "version": "1", "rfm1": { "url": ")" + url + R"(", "sha256": ")" + shaA + R"(" } } ] })");
+
+            FirmwareLibrary lib (tmp.getChildFile ("library.json"));
+            lib.setRoot (folder);
+            lib.waitForScan (30000);
+            CloudCatalog cloud (lib, tmp.getChildFile ("cloud.json"), { juce::URL (listFile) }, {});
+            cloud.refresh();
+            cloud.waitForIdle (30000);
+            const auto* good = cloud.find ("rfm1/good@1");
+            const auto* shrt = cloud.find ("rfm1/short@1");
+            const auto* other = cloud.find ("rfm1/other@1");
+            check (good != nullptr && shrt != nullptr && other != nullptr, "a catalog on disk lists them");
+            if (good != nullptr && shrt != nullptr && other != nullptr)
+            {
+                juce::File got;
+                juce::String whyShort, whyOther;
+                const auto goodEntry = *good, shortEntry = *shrt, otherEntry = *other;
+                cloud.download (goodEntry, [&got] (const juce::File& f, const juce::String&) { got = f; });
+                cloud.download (shortEntry, [&whyShort] (const juce::File&, const juce::String& e) { whyShort = e; });
+                cloud.download (otherEntry, [&whyOther] (const juce::File&, const juce::String& e) { whyOther = e; });
+                cloud.waitForIdle (60000);
+                lib.dispatchPendingMessages();
+                check (got == folder.getChildFile ("Cloud/Good 1.rfm1") && got.existsAsFile(), "a download is kept as an .rfm1: " + got.getFullPathName());
+                check (whyShort.contains ("12"), "one not the size its list says is refused: " + whyShort);
+                check (whyOther.contains ("checksum"), "and one not its checksum: " + whyOther);
+                bool found = false;
+                for (const auto& it : lib.items())
+                    if (it.file == got)
+                        found = it.isRfm1() && it.cloudId == "rfm1/good@1" && it.name() == "Good"
+                             && it.ownName().first == p.name.upToLastOccurrenceOf (" ", false, false)
+                             && cloud.statusOf (goodEntry) == CloudCatalog::Status::inLibrary;
+                check (found, "it joins the library as its list names it (its own name its manifest's), In Library");
+                lib.rescan();
+                lib.waitForScan (30000);
+                lib.dispatchPendingMessages();
+                found = false;
+                for (const auto& it : lib.items())
+                    found = found || (it.file == got && it.isRfm1() && it.isFantasy() == p.identity.startsWith (FirmwareLibrary::kFantasyIdentity));
+                check (found, "a scan finds .rfm1 files");
+            }
+
+            // the engine runs it
+            auto* e = fm1e_create();
+            char msg[512] {};
+            const auto path = cart.getFullPathName().toStdString();
+            const int r = fm1e_load_file (e, path.c_str(), msg, sizeof (msg));
+            check (r == 0 && juce::String (msg).contains (p.name), "the engine loads it: " + juce::String (msg));
+            std::vector<juce::uint16> lcd (FM1E_LCD_W * FM1E_LCD_H);
+            Fm1eStatus st {};
+            for (int i = 0; i < 40; ++i)
+            {
+                juce::Thread::sleep (50);
+                fm1e_view (e, lcd.data(), nullptr, &st);
+                if (std::any_of (lcd.begin(), lcd.end(), [] (juce::uint16 px) { return px != 0; }))
+                    break;
+            }
+            check (st.booted && ! st.halted && std::any_of (lcd.begin(), lcd.end(), [] (juce::uint16 px) { return px != 0; }),
+                   "it boots and draws");
+            std::string json (fm1e_labels (e, nullptr, 0), '\0');
+            fm1e_labels (e, (uint8_t*) json.data(), json.size());
+            const auto labels = juce::JSON::parse (juce::String (json));
+            check (labels.isArray() && (labels.size() == 0 || labels.size() == 49),
+                   "its labels: " + juce::String (labels.size()) + " named (" + juce::String (json).substring (0, 80) + ")");
+            fm1e_destroy (e);
+            tmp.deleteRecursively();
+        }
     }
 
     std::cout << "\n=== screens ===" << std::endl;

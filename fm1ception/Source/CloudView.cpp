@@ -31,6 +31,12 @@ juce::String projectText (const juce::String& url)
     return parts.size() >= 2 ? host + "/" + parts[0] + "/" + parts[1] : host;
 }
 
+/** What it is: a .fwsc, an .rfm1, or a Fantasy CFW (an .rfm1 for hosts alone). */
+juce::String formatText (const Entry& e)
+{
+    return e.rfm1 ? e.formatName() : juce::String (".fwsc");
+}
+
 /** Its tags as the library names them, the primary first. */
 juce::String tagsText (const Entry& e)
 {
@@ -95,6 +101,7 @@ CloudView::CloudView (CloudCatalog& c, FirmwareLibrary& lib, LibraryEngines e)
     const int flags = juce::TableHeaderComponent::defaultFlags;
     h.addColumn ("NAME", name, 200, 90, 2000, flags);
     h.addColumn ("VERSION", version, 110, 60, 400, flags);
+    h.addColumn ("FORMAT", format, 100, 60, 300, flags);
     h.addColumn ("AUTHOR", author, 140, 70, 400, flags);
     h.addColumn ("STATUS", status, 112, 100, 300, flags);
     h.addColumn ("TAGS", tags, 150, 70, 600, flags);
@@ -114,7 +121,7 @@ CloudView::CloudView (CloudCatalog& c, FirmwareLibrary& lib, LibraryEngines e)
         if (const auto xml = juce::parseXMLIfTagMatches (saved, "TABLELAYOUT"))
             for (const auto* c : xml->getChildIterator())
                 kept.add (c->getIntAttribute ("id"));
-        for (const int c : { (int) builtOn, (int) sound, (int) codeFrom })
+        for (const int c : { (int) builtOn, (int) sound, (int) codeFrom, (int) format })
             if (const int at = h.getIndexOfColumnId (about, false); ! kept.contains (c) && at >= 0)
                 h.moveColumn (c, at);
     }
@@ -176,6 +183,7 @@ void CloudView::refill()
             selected.add (entryAt (r).key());
 
     entries = cloud.entries();
+    std::erase_if (entries, [this] (const Entry& e) { return e.rfm1 != rfm1Only; });
     rows.clear();
     juce::StringArray words;
     words.addTokens (searchText, " ", "\"");
@@ -223,6 +231,7 @@ void CloudView::resort()
             case builtOn: return builtOnText (e);
             case sound:   return soundText (e);
             case codeFrom: return codeFromText (e);
+            case format:  return formatText (e);
             default:      return {};
         }
     };
@@ -258,6 +267,15 @@ void CloudView::setSearch (const juce::String& s)
     refill();
 }
 
+void CloudView::setRfm1 (bool on)
+{
+    if (on == rfm1Only)
+        return;
+    rfm1Only = on;
+    table.deselectAllRows();
+    refill();
+}
+
 void CloudView::sortBy (Column c, bool forwards)
 {
     table.getHeader().setSortColumnId (c, forwards);
@@ -285,7 +303,8 @@ void CloudView::updateStatus()
         statusLine = count + " as fetched " + when + "  -  could not fetch it again: " + error;
     else
     {
-        statusLine = count + (shown != total ? " (" + juce::String (shown) + " shown)" : juce::String()) + " in mutant.cloud's list, fetched " + when;
+        statusLine = count + (shown != total ? " (" + juce::String (shown) + " shown)" : juce::String())
+                   + (rfm1Only ? " in RemoteFM1's catalog" : " in mutant.cloud's list") + ", fetched " + when;
         const int hidden = (int) std::count_if (entries.begin(), entries.end(), [&] (const Entry& e) { return cloud.isIgnored (e); });
         if (hidden > 0)
             statusLine += "  -  " + juce::String (hidden) + " hidden";
@@ -298,9 +317,12 @@ void CloudView::updateStatus()
 
     juce::String empty;
     if (total == 0)
-        empty = cloud.isFetching() ? "Fetching the list of firmwares from mutant.cloud..."
+    {
+        const juce::String from = rfm1Only ? "RemoteFM1's catalog" : "mutant.cloud";
+        empty = cloud.isFetching() ? "Fetching the list of firmwares from " + from + "..."
               : error.isNotEmpty() ? "Could not fetch the list of firmwares (" + error + ").  Refresh tries again."
-                                   : "Refresh fetches the list of firmwares from mutant.cloud.";
+                                   : "Refresh fetches the list of firmwares from " + from + ".";
+    }
     else if (shown == 0)
     {
         if (searchText.trim().isEmpty()
@@ -384,6 +406,11 @@ void CloudView::paintCell (juce::Graphics& g, int row, int column, int w, int h,
             }
             break;
         }
+        case format:
+            // (a Fantasy CFW stands out: it reads and writes the shared folder)
+            g.setColour (e.fantasy ? theme::amber : theme::dimSilk);
+            g.drawText (formatText (e), r, juce::Justification::centredLeft, true);
+            break;
         case version:
         case author:
         case license:
@@ -456,6 +483,11 @@ juce::String CloudView::getCellTooltip (int row, int column)
                  + (e.base.isNotEmpty() ? "\nBuilt on " + e.base : juce::String()) + "\n\n" + e.about;
         case license:
             return e.license;
+        case format:
+            return e.fantasy ? "A Fantasy CFW: a native firmware (.rfm1) that runs only in hosts, with more memory and the "
+                               "shared RemoteFM1 folder (its samples and data)"
+                 : e.rfm1 ? "A native firmware (.rfm1): the firmware built for this computer, run on wasm3, not emulated"
+                          : "An FM-1 firmware package (.fwsc), run on the emulated FM-1";
         case tags:
             return tagsText (e);
         case builtOn:

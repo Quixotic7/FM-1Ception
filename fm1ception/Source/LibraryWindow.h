@@ -19,8 +19,10 @@ namespace fm1c
 // its rating (the same star again clears it). Clean Up... deletes each firmware
 // with the name of a newer one (FirmwareLibrary::olderVersions).
 //
-// LOCAL | CLOUD at the left of the bar: CLOUD shows mutant.cloud's list of community
-// firmwares instead (CloudView), to download into the folder. INFO shows the
+// LOCAL | CLOUD | CLOUD RFM1 at the left of the bar: CLOUD shows mutant.cloud's list of
+// community firmwares (.fwsc) instead (CloudView), to download into the folder, and
+// CLOUD RFM1 RemoteFM1's native ones (.rfm1); the source at the bar's middle links to
+// each list's page. INFO shows the
 // panel at the right (InfoPanel): the firmware under the mouse, else the one
 // selected, with its screens.
 //
@@ -39,7 +41,7 @@ public:
     using Engines = LibraryEngines;
 
     enum Column { fileName = 1, firmwareName, dateAdded, dateUpdated, category, rating, sourceUrl, version, author, description, subcategory,
-                  builtOn, launches };
+                  builtOn, launches, format };
 
     /** cloud: the Cloud list, nullptr for none (no LOCAL | CLOUD); screens: where the info panel's
         come from, nullptr for none. */
@@ -52,9 +54,14 @@ public:
     void mouseDown (const juce::MouseEvent&) override;
     void mouseExit (const juce::MouseEvent&) override;
 
-    /** CLOUD rather than LOCAL (fetching the list if this process has not yet). */
-    void showCloud (bool);
+    /** LOCAL, or the Cloud's .fwscs (CLOUD) or its .rfm1s (CLOUD RFM1), fetching the lists if this process has not yet. */
+    enum class Tab { local, cloud, cloudRfm1 };
+    void showTab (Tab);
+    /** CLOUD rather than LOCAL. */
+    void showCloud (bool on) { showTab (on ? Tab::cloud : Tab::local); }
+    /** Either of the Cloud's tabs. */
     bool isCloudShown() const { return cloudTable != nullptr && cloudTable->isVisible(); }
+    bool isRfm1Shown() const { return isCloudShown() && cloudTable->isRfm1(); }
     CloudView* cloudView() { return cloudTable.get(); }
 
     /** The rows as shown, after the search and the sort. */
@@ -179,7 +186,7 @@ private:
     CloudCatalog* const cloud;
     juce::LookAndFeel_V4 lnf;
     juce::TextButton pathButton, rescanButton { "Rescan" }, cleanButton { "Clean Up..." };
-    juce::TextButton localTab { "LOCAL" }, cloudTab { "CLOUD" }, refreshButton { "Refresh" }, infoButton { "INFO" };
+    juce::TextButton localTab { "LOCAL" }, cloudTab { "CLOUD" }, cloudRfm1Tab { "CLOUD RFM1" }, refreshButton { "Refresh" }, infoButton { "INFO" };
     std::unique_ptr<CloudView> cloudTable;
     juce::TextEditor search;
     juce::TableListBox table { "Firmware Library", this };
