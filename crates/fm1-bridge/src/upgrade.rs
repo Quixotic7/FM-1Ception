@@ -118,6 +118,46 @@ fn drain_rx(rx: &mpsc::Receiver<Vec<u8>>) {
     while rx.try_recv().is_ok() {}
 }
 
+/// Wait `d` while CoreMIDI may update this process's list of MIDI devices. On macOS that list
+/// changes only while the run loop that made the process's first MIDI client runs. A command-line
+/// tool never runs it, so after step 1 it would still see the port the unit had before it restarted
+/// into its update loader, and never the loader's own ("USB Composite Device" for Felucca's). In
+/// the plug-in the message thread runs that loop and this one has no sources: then it just sleeps.
+fn idle(d: Duration) {
+    #[cfg(target_os = "macos")]
+    mac::run_loop_for(d);
+    #[cfg(not(target_os = "macos"))]
+    thread::sleep(d);
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::ffi::c_void;
+    use std::time::{Duration, Instant};
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    extern "C" {
+        static kCFRunLoopDefaultMode: *const c_void;
+        fn CFRunLoopRunInMode(mode: *const c_void, seconds: f64, return_after_source_handled: u8) -> i32;
+    }
+    const RUN_FINISHED: i32 = 1; // kCFRunLoopRunFinished: this thread's loop has no sources
+
+    pub fn run_loop_for(d: Duration) {
+        let end = Instant::now() + d;
+        loop {
+            let left = end.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return;
+            }
+            // SAFETY: a plain CoreFoundation call on the current thread's own run loop
+            if unsafe { CFRunLoopRunInMode(kCFRunLoopDefaultMode, left.as_secs_f64(), 0) } == RUN_FINISHED {
+                std::thread::sleep(left);
+                return;
+            }
+        }
+    }
+}
+
 fn open_pair(out_name: &str, in_name: &str) -> Result<MidiPair, InstallError> {
     let mut midi_in = MidiInput::new("fm1-device-in").map_err(|e| InstallError(e.to_string()))?;
     midi_in.ignore(Ignore::None);
@@ -481,7 +521,7 @@ pub fn install_pkg(
         })?;
         drop(pair);
         status("Step 1 done. The firmware is not on the unit yet — waiting for its update loader…");
-        thread::sleep(t.settle);
+        idle(t.settle);
         let dev = wait_loader(t, &mut status)?.ok_or_else(|| {
             InstallError(
                 "The update loader did not start, so nothing was written. The FM-1 is still running the firmware it had. Power-cycle it and flash again.".into(),
@@ -502,7 +542,7 @@ pub fn install_pkg(
         progress((*served_c.lock().unwrap() as f32 / total as f32).min(1.0));
     })?;
     status("Restarting…");
-    thread::sleep(t.settle);
+    idle(t.settle);
 
     let back = wait_app(t)?;
     Ok(back
@@ -516,7 +556,7 @@ fn wait_until(t: &Timing, max_wait: Duration, want: impl Fn(&DeviceKind) -> bool
         if let Some(d) = find_device_inner(t, &want)? {
             return Ok(Some(d));
         }
-        thread::sleep(t.retry);
+        idle(t.retry);
     }
     Ok(None)
 }
@@ -568,9 +608,15 @@ fn wait_loader(t: &Timing, status: &mut impl FnMut(&str)) -> Result<Option<(Stri
                 Duration::from_millis(400)
             };
             let Some(id) = query_identity(&mut pair, wait) else {
+                if std::env::var_os("FM1_DEBUG").is_some() {
+                    eprintln!("wait_loader: no answer on {out}");
+                }
                 continue;
             };
             let k = kind_of(&id);
+            if std::env::var_os("FM1_DEBUG").is_some() {
+                eprintln!("wait_loader: {out} answers {}", k.identity);
+            }
             if k.loader {
                 status(&format!("Update loader is up ({} on {out}).", k.identity));
                 found = Some((out.clone(), inp.clone(), k));
@@ -593,7 +639,7 @@ fn wait_loader(t: &Timing, status: &mut impl FnMut(&str)) -> Result<Option<(Stri
             reported = msg.clone();
             status(&msg);
         }
-        thread::sleep(Duration::from_millis(250));
+        idle(Duration::from_millis(250));
     }
     Ok(None)
 }
