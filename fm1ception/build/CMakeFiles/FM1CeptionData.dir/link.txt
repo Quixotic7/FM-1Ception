@@ -1,2 +1,0 @@
-/usr/bin/ar qc libFM1CeptionData.a CMakeFiles/FM1CeptionData.dir/juce_binarydata_FM1CeptionData/JuceLibraryCode/BinaryData1.cpp.o
-/usr/bin/ranlib libFM1CeptionData.a

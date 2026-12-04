@@ -7,7 +7,9 @@ target/
 work/lcd.bmp
 work/wrap.o
 work/*.txt
-tools/__pycache__/
+__pycache__/
+# the Bridge firmware's build (fm1-bridge/Makefile)
+/fm1-bridge/build/
 probes/*.o
 # runner/probe outputs and local builds
 work/lcd_*.bmp
