@@ -1563,19 +1563,22 @@ int main (int argc, char** argv)
         const auto real = findFirmware (argc, argv);
         const bool haveFw = real.existsAsFile();
         if (haveFw)
-            real.copyFileTo (served.getChildFile ("shrub.fwsc"));
+            real.copyFileTo (served.getChildFile ("grove.fwsc"));
         served.getChildFile ("page-v0.9.25.fwsc").replaceWithText ("<html><body>Not Found</body></html>");
         auto urlOf = [] (const juce::File& f) { return juce::URL (f).toString (false); };
+        // The list's firmware is GROVE, not SHRUB: the Cloud leaves out a SHRUB row of any list, as the
+        // library keeps shrub.audio's own (CloudCatalog::remerge, ensureLocalShrub).
         const auto listFile = tmp.getChildFile ("list.json");
-        auto writeList = [&] (const juce::String& shrubVersion, const juce::String& brokenVersion = "1")
+        auto writeList = [&] (const juce::String& groveVersion, const juce::String& brokenVersion = "1")
         {
             listFile.replaceWithText (
                 R"({ "firmwares": [
-                    { "id": "shrub", "name": "SHRUB", "version": ")" + shrubVersion + R"(", "author": "xfer",
-                      "repo": "https://github.com/xfer/FM1ShrubOS", "package": ")" + urlOf (served.getChildFile ("shrub.fwsc")) + R"(" },
+                    { "id": "grove", "name": "GROVE", "version": ")" + groveVersion + R"(", "author": "xfer",
+                      "repo": "https://github.com/xfer/FM1GroveOS", "package": ")" + urlOf (served.getChildFile ("grove.fwsc")) + R"(" },
                     { "id": "broken", "name": "Broken", "version": ")" + brokenVersion + R"(", "package": ")"
                         + urlOf (served.getChildFile ("page-v0.9.25.fwsc")) + R"(" },
                     { "id": "installer", "name": "Installer Only", "version": "1", "installer": "https://example.com/install" },
+                    { "id": "shrubos", "name": "SHRUB", "version": "9", "package": "https://example.com/SHRUB.fwsc" },
                     { "name": "no id, skipped" }
                 ] })");
         };
@@ -1591,12 +1594,13 @@ int main (int argc, char** argv)
         check (cloud.isFetching() && cloud.waitForIdle (30000), "it fetches the list in the background");
         check (cloud.entries().size() == 3 && cloud.getFetchError().isEmpty() && cache.existsAsFile(),
                "and keeps it (" + juce::String ((int) cloud.entries().size()) + " entries) " + cloud.getFetchError());
-        const auto* shrub = cloud.find ("shrub@0.4");
+        const auto* grove = cloud.find ("grove@0.4");
         const auto* broken = cloud.find ("broken@1");
         const auto* installer = cloud.find ("installer@1");
-        check (shrub != nullptr && broken != nullptr && installer != nullptr && cloud.statusOf (*shrub) == Status::get
+        check (grove != nullptr && broken != nullptr && installer != nullptr && cloud.statusOf (*grove) == Status::get
                    && cloud.statusOf (*installer) == Status::installerOnly,
                "one not in the library is to GET, one with no package installs from its page");
+        check (cloud.find ("shrubos@9") == nullptr, "a list's SHRUB is left out: the library keeps shrub.audio's own");
 
         auto itemFor = [&lib] (const juce::File& f) -> std::optional<FirmwareLibrary::Item>
         {
@@ -1605,22 +1609,22 @@ int main (int argc, char** argv)
                     return it;
             return std::nullopt;
         };
-        if (haveFw && shrub != nullptr)
+        if (haveFw && grove != nullptr)
         {
             juce::File got;
-            cloud.download (*shrub, [&got] (const juce::File& f, const juce::String&) { got = f; });
-            check (cloud.statusOf (*shrub) == Status::downloading && cloud.waitForIdle (30000), "a download runs in the background");
-            check (got == folder.getChildFile ("Cloud/SHRUB 0.4.fwsc") && got.existsAsFile(),
+            cloud.download (*grove, [&got] (const juce::File& f, const juce::String&) { got = f; });
+            check (cloud.statusOf (*grove) == Status::downloading && cloud.waitForIdle (30000), "a download runs in the background");
+            check (got == folder.getChildFile ("Cloud/GROVE 0.4.fwsc") && got.existsAsFile(),
                    "and goes into Cloud/ in the library's folder: " + got.getFullPathName());
             const auto it = itemFor (got);
-            check (it.has_value() && it->cloudId == "shrub@0.4" && it->url == "https://github.com/xfer/FM1ShrubOS"
-                       && it->isPackage && cloud.statusOf (*shrub) == Status::inLibrary && cloud.fileOf (*shrub) == got,
+            check (it.has_value() && it->cloudId == "grove@0.4" && it->url == "https://github.com/xfer/FM1GroveOS"
+                       && it->isPackage && cloud.statusOf (*grove) == Status::inLibrary && cloud.fileOf (*grove) == got,
                    "it joins the library at once, In Library, its project for its source URL");
             lib.rescan();
             lib.waitForScan (30000);
             lib.dispatchPendingMessages();
             const auto again = itemFor (got);
-            check (again.has_value() && again->cloudId == "shrub@0.4" && cloud.statusOf (*shrub) == Status::inLibrary,
+            check (again.has_value() && again->cloudId == "grove@0.4" && cloud.statusOf (*grove) == Status::inLibrary,
                    "and a scan keeps it as the Cloud's");
         }
         if (broken != nullptr)
@@ -1643,7 +1647,7 @@ int main (int argc, char** argv)
         cloud.refresh();
         cloud.waitForIdle (30000);
         if (haveFw)
-            check (cloud.find ("shrub@0.5") != nullptr && cloud.statusOf (*cloud.find ("shrub@0.5")) == Status::update,
+            check (cloud.find ("grove@0.5") != nullptr && cloud.statusOf (*cloud.find ("grove@0.5")) == Status::update,
                    "a newer version of one in the library is an UPDATE");
 
         if (haveFw)
@@ -1653,9 +1657,9 @@ int main (int argc, char** argv)
             writeList ("0.3", "latest");
             cloud.refresh();
             cloud.waitForIdle (30000);
-            const auto* older = cloud.find ("shrub@0.3");
+            const auto* older = cloud.find ("grove@0.3");
             check (older != nullptr && cloud.statusOf (*older) == Status::inLibrary
-                       && cloud.fileOf (*older) == folder.getChildFile ("Cloud/SHRUB 0.4.fwsc"),
+                       && cloud.fileOf (*older) == folder.getChildFile ("Cloud/GROVE 0.4.fwsc"),
                    "one older than the library's download is In Library, not an UPDATE");
 
             const auto byHand = folder.getChildFile ("Broken 0.9.45.fwsc");
@@ -1693,14 +1697,14 @@ int main (int argc, char** argv)
         {
             CloudCatalog fromWeb (lib, cache, { juce::URL ("https://example.invalid/firmwares.json") }, {});
             juce::String why;
-            if (const auto* e = fromWeb.find ("shrub@0.5"))
+            if (const auto* e = fromWeb.find ("grove@0.5"))
                 fromWeb.download (*e, [&why] (const juce::File&, const juce::String& err) { why = err; });
             fromWeb.waitForIdle (30000);
             check (why.contains ("not on the web"), "a list from the web may not point at files on this computer");
         }
         if (haveFw)
         {
-            const auto mine = tmp.getChildFile ("Mine"), own = mine.getChildFile ("my own shrub.fwsc");
+            const auto mine = tmp.getChildFile ("Mine"), own = mine.getChildFile ("my own grove.fwsc");
             mine.createDirectory();
             real.copyFileTo (own);
             FirmwareLibrary ml (tmp.getChildFile ("mine.json"));
@@ -1708,14 +1712,14 @@ int main (int argc, char** argv)
             ml.waitForScan (30000);
             const auto digest = ml.items().empty() ? juce::String() : ml.items()[0].digest;
             const auto mineList = tmp.getChildFile ("mine-list.json");
-            mineList.replaceWithText (R"({ "bases": {}, "entries": [ { "id": "shrubm", "kind": "firmware", "name": "SHRUB", "devices": ["fm1"],
-                "release": { "version": "v0.4", "assets": [ { "name": "shrub-0.4.fwsc", "url": ")" + urlOf (served.getChildFile ("shrub.fwsc"))
+            mineList.replaceWithText (R"({ "bases": {}, "entries": [ { "id": "grovem", "kind": "firmware", "name": "GROVE", "devices": ["fm1"],
+                "release": { "version": "v0.4", "assets": [ { "name": "grove-0.4.fwsc", "url": ")" + urlOf (served.getChildFile ("grove.fwsc"))
                                       + R"(", "product": "FM-1_900", "sha256": ")" + digest + juce::String::repeatedString ("0", 32) + R"(" } ] } } ] })");
             CloudCatalog mc (ml, tmp.getChildFile ("mine-cloud.json"), { juce::URL (mineList) }, {});
             mc.refresh();
             mc.waitForIdle (30000);
             ml.dispatchPendingMessages();
-            const auto* e = mc.find ("shrubm@0.4");
+            const auto* e = mc.find ("grovem@0.4");
             check (digest.isNotEmpty() && e != nullptr && mc.statusOf (*e) == Status::inLibrary && mc.fileOf (*e) == own,
                    "a firmware put in the folder some other way, byte for byte the list's, is In Library: no second copy to GET");
         }
@@ -1883,10 +1887,10 @@ int main (int argc, char** argv)
             view.setSize (1000, 400);
             check (view.numRows() == 3, "the Cloud's table lists them");
             view.setSearch ("XFER");
-            check (view.numRows() == 1 && view.entryAt (0).id == "shrub", "a search finds a firmware by its author");
+            check (view.numRows() == 1 && view.entryAt (0).id == "grove", "a search finds a firmware by its author");
             view.setSearch ({});
             view.sortBy (CloudView::status, true);
-            check (! haveFw || view.entryAt (0).id == "shrub", "sorted by status, an UPDATE first");
+            check (! haveFw || view.entryAt (0).id == "grove", "sorted by status, an UPDATE first");
         }
         {
             LibraryView view (lib, engines, &cloud);
