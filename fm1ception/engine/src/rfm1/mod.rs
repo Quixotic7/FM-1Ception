@@ -34,6 +34,9 @@ struct M3ImportContext {
 type RawCall = unsafe extern "C" fn(rt: Ptr, ctx: *mut M3ImportContext, sp: *mut u64, mem: *mut c_void) -> *const c_void;
 
 extern "C" {
+    // src/rfm1/globals.c
+    fn fm1c_rfm1_globals(rt: Ptr, out: *mut u64, cap: u32) -> u32;
+    fn fm1c_rfm1_set_globals(rt: Ptr, values: *const u64, n: u32) -> i32;
     fn m3_NewEnvironment() -> Ptr;
     fn m3_FreeEnvironment(env: Ptr);
     fn m3_NewRuntime(env: Ptr, stack: u32, userdata: Ptr) -> Ptr;
@@ -395,6 +398,25 @@ impl Instance {
             }
             Ok(inst)
         }
+    }
+
+    /// The values of the module's globals, in its order.
+    fn globals(&self) -> Vec<u64> {
+        // SAFETY: the runtime is this instance's; the helper copies at most `cap` values.
+        unsafe {
+            let n = fm1c_rfm1_globals(self.rt, std::ptr::null_mut(), 0);
+            let mut v = vec![0u64; n as usize];
+            fm1c_rfm1_globals(self.rt, v.as_mut_ptr(), n);
+            v
+        }
+    }
+
+    fn set_globals(&mut self, values: &[u64]) -> Result<(), String> {
+        // SAFETY: as above; the helper refuses a count other than the module's.
+        if unsafe { fm1c_rfm1_set_globals(self.rt, values.as_ptr(), values.len() as u32) } != 0 {
+            return Err("the state is of another build of this firmware (its globals differ)".into());
+        }
+        Ok(())
     }
 
     /// The flash image (after the firmware's pending writes).
@@ -864,6 +886,105 @@ impl Rfm1 {
     }
 }
 
+// ------------------------------------------------------------------------------- save-states
+
+/// A cart's save-state: "RFM1SNAP", then little-endian u32 version, u64 ms, local and made (its
+/// clocks), u32 scratch (its audio buffer), u32 the memory's size, u32 n and n u64 globals, u32 n
+/// and n pages (u32 index, 4 KiB) of the memory that are not all zeros.
+const SNAP_MAGIC: &[u8; 8] = b"RFM1SNAP";
+const SNAP_VERSION: u32 = 1;
+const PAGE: usize = 4096;
+
+struct Reader<'a>(&'a [u8]);
+
+impl Reader<'_> {
+    fn take(&mut self, n: usize) -> Result<&[u8], String> {
+        if self.0.len() < n {
+            return Err("the state is cut short".into());
+        }
+        let (a, b) = self.0.split_at(n);
+        self.0 = b;
+        Ok(a)
+    }
+    fn u32(&mut self) -> Result<u32, String> {
+        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
+    }
+    fn u64(&mut self) -> Result<u64, String> {
+        Ok(u64::from_le_bytes(self.take(8)?.try_into().unwrap()))
+    }
+}
+
+impl Rfm1 {
+    /// The firmware as it runs: its whole memory and globals, and the host's clocks. A Fantasy
+    /// CFW keeps none, as on the Move host: its memory is large, its folder's files open, so a
+    /// state of it is its flash.
+    fn snapshot(&mut self) -> Vec<u8> {
+        if self.checked.manifest.fantasy || self.dead || self.inst.stopped {
+            return Vec::new();
+        }
+        let globals = self.inst.globals();
+        let mem = self.inst.mem();
+        let pages: Vec<usize> = (0..mem.len() / PAGE).filter(|&p| mem[p * PAGE..(p + 1) * PAGE].iter().any(|&b| b != 0)).collect();
+        let mut out = Vec::with_capacity(48 + 8 * globals.len() + pages.len() * (PAGE + 4));
+        out.extend_from_slice(SNAP_MAGIC);
+        out.extend_from_slice(&SNAP_VERSION.to_le_bytes());
+        for v in [self.ms, self.local, self.made] {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        out.extend_from_slice(&self.inst.scratch.to_le_bytes());
+        out.extend_from_slice(&(mem.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(globals.len() as u32).to_le_bytes());
+        for g in &globals {
+            out.extend_from_slice(&g.to_le_bytes());
+        }
+        out.extend_from_slice(&(pages.len() as u32).to_le_bytes());
+        for p in pages {
+            out.extend_from_slice(&(p as u32).to_le_bytes());
+            out.extend_from_slice(&mem[p * PAGE..(p + 1) * PAGE]);
+        }
+        out
+    }
+
+    /// Back to a snapshot, on this cart just booted (from the flash saved with it).
+    fn restore_snapshot(&mut self, state: &[u8]) -> Result<(), String> {
+        let mut r = Reader(state);
+        if r.take(8)? != SNAP_MAGIC {
+            return Err("not a state of an .rfm1".into());
+        }
+        if r.u32()? != SNAP_VERSION {
+            return Err("a state from another version of FM-1Ception".into());
+        }
+        let (ms, local, made) = (r.u64()?, r.u64()?, r.u64()?);
+        let scratch = r.u32()?;
+        let size = r.u32()? as usize;
+        if size != self.inst.mem().len() {
+            return Err("the state is of another build of this firmware (its memory differs)".into());
+        }
+        let n = r.u32()? as usize;
+        let globals = (0..n).map(|_| r.u64()).collect::<Result<Vec<_>, _>>()?;
+        let pages = r.u32()? as usize;
+        let mut mem = vec![0u8; size];
+        for _ in 0..pages {
+            let p = r.u32()? as usize;
+            let data = r.take(PAGE)?;
+            mem.get_mut(p * PAGE..(p + 1) * PAGE).ok_or("the state is damaged")?.copy_from_slice(data);
+        }
+        self.inst.set_globals(&globals)?;
+        self.inst.mem().copy_from_slice(&mem);
+        self.inst.scratch = scratch;
+        (self.ms, self.local, self.made) = (ms, local, made);
+        self.power_ons.clear();
+        self.packets.clear();
+        self.to_firmware = ToPackets::default();
+        self.usb_to_firmware = ToPackets::default();
+        self.from_firmware = FromPackets::default();
+        self.usb_out.clear();
+        self.label_epoch = -1;
+        self.read_labels();
+        Ok(())
+    }
+}
+
 /// A flash image from the sectors saved (erased elsewhere).
 fn image_of(sectors: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let end = sectors.iter().map(|(at, d)| *at as usize + d.len()).max().unwrap_or(0);
@@ -993,6 +1114,14 @@ impl Cart for Rfm1 {
 
     fn labels(&self) -> Arc<Vec<Option<String>>> {
         self.labels.clone()
+    }
+
+    fn save_state(&mut self) -> Vec<u8> {
+        self.snapshot()
+    }
+
+    fn restore_state(&mut self, state: &[u8]) -> Result<(), String> {
+        self.restore_snapshot(state)
     }
 }
 

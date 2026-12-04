@@ -234,6 +234,15 @@ pub trait Cart: Send {
     fn labels(&self) -> Arc<Vec<Option<String>>>;
     /// The rate the thread's ring plays at (the codec rate a slot is set to; `None`: 44.1 kHz).
     fn set_frame_ns(&mut self, _frame_ns: Option<u64>) {}
+    /// The cart as it runs, for a save-state (with the sectors `sectors` gave just before); empty
+    /// when it keeps none, and a state of it is its flash.
+    fn save_state(&mut self) -> Vec<u8> {
+        Vec::new()
+    }
+    /// Back to a save-state `save_state` made, on a cart just booted from the flash saved with it.
+    fn restore_state(&mut self, _state: &[u8]) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A cart makes 44.1 kHz audio whatever the codec rate the slot is set to: at another rate its
@@ -298,6 +307,12 @@ impl Cart for Paced {
     fn labels(&self) -> Arc<Vec<Option<String>>> {
         self.cart.labels()
     }
+    fn save_state(&mut self) -> Vec<u8> {
+        self.cart.save_state()
+    }
+    fn restore_state(&mut self, state: &[u8]) -> Result<(), String> {
+        self.cart.restore_state(state)
+    }
     fn set_frame_ns(&mut self, frame_ns: Option<u64>) {
         let step = RATE / sample_hz(frame_ns);
         if step != self.step {
@@ -316,6 +331,13 @@ pub fn set_cart_loader(loader: CartLoader) {
     let _ = CARTS.set(loader);
 }
 
+/// The save-state of a cart that keeps none: it is its flash. (Never empty: an empty state is a
+/// firmware that stopped.)
+const CART_FLASH_STATE: &[u8] = b"cart: flash only";
+/// A cart restored from its flash alone boots: what it does in its first second is run before it
+/// is played, as the engine it was saved from had.
+const CART_BOOT_MS: u32 = 1000;
+
 fn cart(pkg: &[u8], sectors: &[(u32, Vec<u8>)]) -> Option<Result<Box<dyn Cart>, String>> {
     CARTS.get().and_then(|load| load(pkg, sectors))
 }
@@ -327,17 +349,30 @@ pub(crate) enum Core {
 }
 
 impl Core {
-    fn boot(pkg: &[u8], sectors: &[(u32, Vec<u8>)], mhz: u64, lcd_timed: bool, frame_ns: Option<u64>) -> Result<Self, String> {
+    pub(crate) fn boot(pkg: &[u8], sectors: &[(u32, Vec<u8>)], mhz: u64, lcd_timed: bool, frame_ns: Option<u64>) -> Result<Self, String> {
         match cart(pkg, sectors) {
             Some(c) => c.map(|c| Core::Cart(Box::new(Paced::new(c, frame_ns)))),
             None => Machine::boot(pkg, sectors, mhz, lcd_timed, frame_ns).map(Core::Arm),
         }
     }
 
-    /// A cart has no save-state: it boots again from its flash (what an .rfm1 host keeps).
-    fn restore(pkg: &[u8], sectors: &[(u32, Vec<u8>)], state: &[u8], frame_ns: Option<u64>) -> Result<Self, String> {
+    /// A cart boots again from its flash, then goes back to its own save-state if it keeps one.
+    /// One whose state is its flash (or a state saved before carts kept any: empty) runs its boot.
+    pub(crate) fn restore(pkg: &[u8], sectors: &[(u32, Vec<u8>)], state: &[u8], frame_ns: Option<u64>) -> Result<Self, String> {
         match cart(pkg, sectors) {
-            Some(c) => c.map(|c| Core::Cart(Box::new(Paced::new(c, frame_ns)))),
+            Some(c) => {
+                let mut c = Paced::new(c?, frame_ns);
+                if state == CART_FLASH_STATE {
+                    let mut audio = Vec::new();
+                    for _ in 0..CART_BOOT_MS {
+                        audio.clear();
+                        c.step(&mut audio);
+                    }
+                } else if !state.is_empty() {
+                    c.restore_state(state)?;
+                }
+                Ok(Core::Cart(Box::new(c)))
+            }
             None => Machine::restore(pkg, sectors, state, frame_ns).map(Core::Arm),
         }
     }
@@ -356,21 +391,21 @@ impl Core {
         }
     }
 
-    fn halted(&self) -> bool {
+    pub(crate) fn halted(&self) -> bool {
         match self {
             Core::Arm(m) => m.halted,
             Core::Cart(c) => c.halted(),
         }
     }
 
-    fn ms(&self) -> u64 {
+    pub(crate) fn ms(&self) -> u64 {
         match self {
             Core::Arm(m) => m.soc.periph.ms(),
             Core::Cart(c) => c.ms(),
         }
     }
 
-    fn apply(&mut self, a: &Action) {
+    pub(crate) fn apply(&mut self, a: &Action) {
         match self {
             Core::Arm(m) => m.soc.periph.apply(a),
             Core::Cart(c) => c.apply(a),
@@ -378,7 +413,7 @@ impl Core {
     }
 
     /// A slice of the firmware's time, and the frames it made.
-    fn run(&mut self) -> Vec<i16> {
+    pub(crate) fn run(&mut self) -> Vec<i16> {
         match self {
             Core::Arm(m) => {
                 m.run(20_000);
@@ -399,12 +434,54 @@ impl Core {
         }
     }
 
-    fn save_state(&mut self, pkg: &[u8]) -> Result<(Sectors, Vec<u8>), String> {
+    pub(crate) fn save_state(&mut self, pkg: &[u8]) -> Result<(Sectors, Vec<u8>), String> {
         match self {
             Core::Arm(m) => m.save_state(pkg),
             Core::Cart(c) if c.halted() => Err("the firmware has stopped".into()),
-            Core::Cart(c) => Ok((c.sectors(), Vec::new())),
+            Core::Cart(c) => {
+                let sectors = c.sectors();
+                let state = c.save_state();
+                Ok((sectors, if state.is_empty() { CART_FLASH_STATE.to_vec() } else { state }))
+            }
         }
+    }
+
+    /// The USB cable plugged in (a cart's is always in).
+    pub(crate) fn usb_plug(&mut self) {
+        if let Core::Arm(m) = self {
+            m.soc.usb_plug();
+        }
+    }
+
+    /// USB-MIDI to the firmware, and what it sent back since.
+    pub(crate) fn usb_send(&mut self, msg: &[u8]) {
+        match self {
+            Core::Arm(m) => m.soc.usb.midi_send(msg),
+            Core::Cart(c) => c.usb_in(msg),
+        }
+    }
+
+    pub(crate) fn usb_take(&mut self) -> Vec<Vec<u8>> {
+        match self {
+            Core::Arm(m) => m.soc.usb.midi_take(),
+            Core::Cart(c) => c.usb_out(),
+        }
+    }
+
+    /// A hash of the screen as it is, to tell whether it changed.
+    pub(crate) fn screen_hash(&mut self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        match self {
+            Core::Arm(m) => m.soc.lcd.fb.hash(&mut h),
+            Core::Cart(c) => {
+                let mut lcd = vec![0u16; 240 * 240];
+                let mut leds = [0.0; 41];
+                c.view(&mut lcd, &mut leds);
+                lcd.hash(&mut h);
+            }
+        }
+        h.finish()
     }
 
     fn view(&mut self, v: &mut View) {
