@@ -11,7 +11,7 @@
 //!   (or has died away), then released and recorded until it is quiet again; trimmed to its onset
 //!   and its end, with a loop found in its sustain (`find_loop`).
 
-use crate::engine::Machine;
+use crate::engine::Core;
 use fm1_soc::Action;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -110,29 +110,29 @@ impl Sampler {
     /// its codec frame time. Sends All Notes Off on `channel` and runs (up to 4 s) until quiet.
     pub fn new(pkg: Arc<Vec<u8>>, sectors: Sectors, state: Vec<u8>, frame_ns: Option<u64>, channel: u8) -> Result<Self, String> {
         let rate = crate::engine::sample_hz(frame_ns);
-        let mut m = Machine::restore(&pkg, &sectors, &state, frame_ns)?;
+        let mut m = Core::restore(&pkg, &sectors, &state, frame_ns)?;
         let ch = channel & 15;
         for b in [0xB0 | ch, 123, 0, 0xB0 | ch, 120, 0, 0xB0 | ch, 64, 0] {
-            m.soc.periph.apply(&Action::Midi { b });
+            m.apply(&Action::Midi { b });
         }
         let block = (rate / 10.0) as usize;
         let mut quiet_blocks = 0;
         let mut quiet = false;
         let mut audio = Vec::new();
-        let t0 = m.soc.periph.ms();
-        while m.soc.periph.ms() - t0 < 4000 && !m.halted {
+        let t0 = m.ms();
+        while m.ms() - t0 < 4000 && !m.halted() {
             run(&mut m, &mut audio);
             while audio.len() >= block * 2 {
                 let ms = audio[..block * 2].iter().map(|&s| (s as f32 / 32768.0).powi(2)).sum::<f32>() / (block * 2) as f32;
                 audio.drain(..block * 2);
                 quiet_blocks = if db(ms) < QUIET_DB { quiet_blocks + 1 } else { 0 };
             }
-            if quiet_blocks >= 3 && m.soc.periph.ms() - t0 >= 300 {
+            if quiet_blocks >= 3 && m.ms() - t0 >= 300 {
                 quiet = true;
                 break;
             }
         }
-        if m.halted {
+        if m.halted() {
             return Err("the firmware stopped".into());
         }
         let (sectors, state) = m.save_state(&pkg)?;
@@ -149,8 +149,8 @@ impl Sampler {
         })
     }
 
-    fn restore(&self, at: &Moment) -> Result<Machine, String> {
-        Machine::restore(&self.pkg, &at.sectors, &at.state, self.frame_ns)
+    fn restore(&self, at: &Moment) -> Result<Core, String> {
+        Core::restore(&self.pkg, &at.sectors, &at.state, self.frame_ns)
     }
 
     pub fn programs(&self) -> usize {
@@ -170,7 +170,7 @@ impl Sampler {
         let start = self.programs.lock().unwrap()[0].moment.clone();
         let mut step = self.restore(&start)?;
         let mut ear = self.restore(&start)?;
-        ear.soc.usb_plug();
+        ear.usb_plug();
         let mut reader = Reader::default();
         // enumeration, then the reader's HELLO and the whole screen the firmware answers with
         reader.run(&mut ear, 3000);
@@ -185,7 +185,7 @@ impl Sampler {
             said1 = reader.said.first().cloned().unwrap_or_default();
         }
         let mut found: Vec<Program> = Vec::new();
-        let screen1 = screen_hash(&step);
+        let screen1 = step.screen_hash();
         let mut screen = screen1;
         if first == 1 {
             found.push(Program { said: said1.clone(), moment: start.clone() });
@@ -207,12 +207,12 @@ impl Sampler {
                 }
                 let _ = stepping.join();
             });
-            if step.halted {
+            if step.halted() {
                 break;
             }
             let said = reader.said.first().cloned().unwrap_or_default();
             let said_now = said.clone();
-            let now = screen_hash(&step);
+            let now = step.screen_hash();
             let moved = now != screen || !said.is_empty();
             let round = (!said1.is_empty() && said == said1) || (said1.is_empty() && now == screen1);
             if !moved || round {
@@ -244,28 +244,19 @@ impl Sampler {
 }
 
 /// One stretch of the machine, its audio onto `out`.
-fn run(m: &mut Machine, out: &mut Vec<i16>) {
-    m.run(20_000);
-    out.extend(std::mem::take(&mut m.soc.periph.audio));
+fn run(m: &mut Core, out: &mut Vec<i16>) {
+    out.extend(m.run());
 }
 
-fn run_ms(m: &mut Machine, ms: u64) {
-    let t0 = m.soc.periph.ms();
-    while m.soc.periph.ms() - t0 < ms && !m.halted {
-        m.run(20_000);
-        m.soc.periph.audio.clear();
+fn run_ms(m: &mut Core, ms: u64) {
+    let t0 = m.ms();
+    while m.ms() - t0 < ms && !m.halted() {
+        m.run();
     }
 }
 
-fn click(m: &mut Machine, clicks: i32) {
-    m.soc.periph.apply(&Action::Enc { enc: PRESETS_ENC, clicks });
-}
-
-fn screen_hash(m: &Machine) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    m.soc.lcd.fb.hash(&mut h);
-    h.finish()
+fn click(m: &mut Core, clicks: i32) {
+    m.apply(&Action::Enc { enc: PRESETS_ENC, clicks });
 }
 
 /// The screen reader's end of the cable: HELLO every 1.5 s, and the SAYs the firmware sends.
@@ -277,17 +268,16 @@ struct Reader {
 }
 
 impl Reader {
-    fn run(&mut self, m: &mut Machine, ms: u64) {
-        let t0 = m.soc.periph.ms();
-        while m.soc.periph.ms() - t0 < ms && !m.halted {
-            let now = m.soc.periph.ms();
+    fn run(&mut self, m: &mut Core, ms: u64) {
+        let t0 = m.ms();
+        while m.ms() - t0 < ms && !m.halted() {
+            let now = m.ms();
             if self.hello_at.map_or(true, |t| now >= t + if self.on { 1500 } else { 500 }) {
-                m.soc.usb.midi_send(&HELLO);
+                m.usb_send(&HELLO);
                 self.hello_at = Some(now);
             }
-            m.run(20_000);
-            m.soc.periph.audio.clear();
-            for msg in m.soc.usb.midi_take() {
+            m.run();
+            for msg in m.usb_take() {
                 if msg.len() >= 7 && msg[..4] == [0xF0, 0x7D, 0x53, 0x52] {
                     match msg[4] {
                         1 => self.on = true,
@@ -316,10 +306,10 @@ struct Take {
 }
 
 /// Note on, held as `spec` says, note off, the release until quiet.
-fn record(m: &mut Machine, s: &Sampler, spec: &Spec, cancel: &AtomicBool) -> Result<Take, String> {
+fn record(m: &mut Core, s: &Sampler, spec: &Spec, cancel: &AtomicBool) -> Result<Take, String> {
     let ch = s.channel;
     for b in [0x90 | ch, spec.note & 127, spec.velocity.clamp(1, 127)] {
-        m.soc.periph.apply(&Action::Midi { b });
+        m.apply(&Action::Midi { b });
     }
     let block = ((s.rate / 100.0).round() as usize).max(1); // 10 ms
     let stable_blocks = STABLE_MS / 10;
@@ -341,7 +331,7 @@ fn record(m: &mut Machine, s: &Sampler, spec: &Spec, cancel: &AtomicBool) -> Res
             return Err("cancelled".into());
         }
         run(m, &mut raw);
-        if m.halted {
+        if m.halted() {
             return Err("the firmware stopped".into());
         }
         for f in raw.chunks_exact(2) {
@@ -397,7 +387,7 @@ fn record(m: &mut Machine, s: &Sampler, spec: &Spec, cancel: &AtomicBool) -> Res
                     if release {
                         off = Some(held);
                         for b in [0x80 | ch, spec.note & 127, 0] {
-                            m.soc.periph.apply(&Action::Midi { b });
+                            m.apply(&Action::Midi { b });
                         }
                     }
                 }
@@ -992,7 +982,7 @@ mod tests {
     fn real_firmware() {
         let Ok(path) = std::env::var("FM1C_AUTOSAMPLE") else { return };
         let pkg = Arc::new(std::fs::read(path).unwrap());
-        let mut m = Machine::boot(&pkg, &[], 240, false, None).unwrap();
+        let mut m = Core::boot(&pkg, &[], 240, false, None).unwrap();
         run_ms(&mut m, 3000);
         let (sectors, state) = m.save_state(&pkg).unwrap();
         let s = Sampler::new(pkg, sectors, state, None, 0).unwrap();

@@ -1154,6 +1154,52 @@ mod tests {
         assert!(probe(&[0; 4096]).is_err());
     }
 
+    /// An .rfm1's save-state takes it back to where it was (screen, clock, what it plays next; a
+    /// Fantasy CFW's state is its flash, which it boots again from),
+    /// and AutoSample samples it from there:
+    /// FM1C_TEST_RFM1=path/to.rfm1 cargo test --release an_rfm1_saves -- --nocapture
+    #[test]
+    fn an_rfm1_saves_its_state_and_autosamples() {
+        use std::sync::atomic::AtomicBool;
+        let Some(path) = std::env::var_os("FM1C_TEST_RFM1") else { return eprintln!("(set FM1C_TEST_RFM1)") };
+        engine::set_cart_loader(rfm1::load);
+        let pkg = Arc::new(std::fs::read(path).unwrap());
+        let mut a = engine::Core::boot(&pkg, &[], 240, false, None).unwrap();
+        while a.ms() < 1500 {
+            a.run();
+        }
+        let (sectors, state) = a.save_state(&pkg).unwrap();
+        eprintln!("state: {} KiB", state.len() / 1024);
+        let mut b = engine::Core::restore(&pkg, &sectors, &state, None).unwrap();
+        if state == b"cart: flash only" {
+            return eprintln!("a Fantasy CFW: its state is its flash");
+        }
+        assert_eq!(a.ms(), b.ms());
+        assert_eq!(a.screen_hash(), b.screen_hash(), "the same screen");
+        // both play the same note the same way from here
+        for c in [&mut a, &mut b] {
+            c.apply(&fm1_soc::Action::Midi { b: 0x90 });
+            c.apply(&fm1_soc::Action::Midi { b: 60 });
+            c.apply(&fm1_soc::Action::Midi { b: 110 });
+        }
+        let (mut wa, mut wb) = (Vec::new(), Vec::new());
+        while wa.len() < 44_100 {
+            wa.extend(a.run());
+            wb.extend(b.run());
+        }
+        let peak = wa.iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+        let same = wa.iter().zip(&wb).filter(|(x, y)| x == y).count() as f64 / wa.len().min(wb.len()) as f64;
+        eprintln!("peak {peak}, {:.1}% of frames the same", same * 100.0);
+        // (a drum machine or a sequencer may say nothing to a C4: the copies agreeing is the point)
+        assert!(same > 0.99, "the restored copy plays what the original does");
+
+        let s = autosample::Sampler::new(pkg, sectors, state, None, 0).unwrap();
+        let cancel = AtomicBool::new(false);
+        let spec = autosample::Spec { note: 60, velocity: 110, hold: autosample::Hold::UntilSettled(4000), loop_points: false, max_tail_ms: 3000 };
+        let smp = s.note(0, &spec, &cancel).unwrap();
+        eprintln!("autosample: {} frames (silent {}, settled {})", smp.frames, smp.silent, smp.settled);
+    }
+
     /// FM1C_TEST_FIRMWARE=path/to.fwsc cargo test probes -- --nocapture
     #[test]
     fn probes_a_real_package() {

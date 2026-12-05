@@ -7,7 +7,7 @@
 //! a copy of its machine, as AutoSample's is.
 
 use crate::autosample::Sectors;
-use crate::engine::Machine;
+use crate::engine::Core;
 use fm1_soc::Action;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
@@ -320,19 +320,19 @@ fn cancelled(c: &AtomicBool) -> Result<(), String> {
 }
 
 /// Left-channel frames, `n` of them, from a note-on at the head of `m`.
-fn play(m: &mut Machine, ch: u8, note: u8, n: usize, cancel: &AtomicBool) -> Result<Vec<f32>, String> {
+fn play(m: &mut Core, ch: u8, note: u8, n: usize, cancel: &AtomicBool) -> Result<Vec<f32>, String> {
     for b in [0xE0 | ch, 0, 64, 0x90 | ch, note, VELOCITY] {
-        m.soc.periph.apply(&Action::Midi { b });
+        m.apply(&Action::Midi { b });
     }
     let mut out = Vec::with_capacity(n);
     let mut raw: Vec<i16> = Vec::new();
     while out.len() < n {
         cancelled(cancel)?;
-        m.run(20_000);
-        if m.halted {
+        let mut got = m.run();
+        if m.halted() {
             return Err("the firmware stopped".into());
         }
-        raw.append(&mut std::mem::take(&mut m.soc.periph.audio));
+        raw.append(&mut got);
         let have = raw.len() / 2;
         let take = have.min(n - out.len());
         out.extend(raw[..take * 2].chunks_exact(2).map(|s| s[0] as f32 / 32768.0));
@@ -348,27 +348,27 @@ struct Moment {
 
 fn quiet_moment(pkg: &Arc<Vec<u8>>, sectors: Sectors, state: Vec<u8>, frame_ns: Option<u64>, ch: u8) -> Result<(Moment, f64), String> {
     let rate = crate::engine::sample_hz(frame_ns);
-    let mut m = Machine::restore(pkg, &sectors, &state, frame_ns)?;
+    let mut m = Core::restore(pkg, &sectors, &state, frame_ns)?;
     for b in [0xB0 | ch, 123, 0, 0xB0 | ch, 120, 0, 0xB0 | ch, 64, 0] {
-        m.soc.periph.apply(&Action::Midi { b });
+        m.apply(&Action::Midi { b });
     }
     let block = (rate / 100.0).round().max(1.0) as usize;
     let mut raw: Vec<i16> = Vec::new();
     let mut quiet_blocks = 0usize;
-    let t0 = m.soc.periph.ms();
-    while m.soc.periph.ms() - t0 < 2000 && !m.halted {
-        m.run(20_000);
-        raw.append(&mut std::mem::take(&mut m.soc.periph.audio));
+    let t0 = m.ms();
+    while m.ms() - t0 < 2000 && !m.halted() {
+        let mut got = m.run();
+        raw.append(&mut got);
         while raw.len() >= block * 2 {
             let ms = raw[..block * 2].iter().map(|&s| (s as f32 / 32768.0).powi(2)).sum::<f32>() / (block * 2) as f32;
             raw.drain(..block * 2);
             quiet_blocks = if ms < 1e-7 { quiet_blocks + 1 } else { 0 };
         }
-        if quiet_blocks >= 3 && m.soc.periph.ms() - t0 >= 200 {
+        if quiet_blocks >= 3 && m.ms() - t0 >= 200 {
             break;
         }
     }
-    if m.halted {
+    if m.halted() {
         return Err("the firmware stopped".into());
     }
     let (sectors, state) = m.save_state(pkg)?;
@@ -408,7 +408,7 @@ pub fn capture(
         cancelled(cancel)?;
         set_note(shown_note, note);
         set_permille(permille, (i as u32) * 50);
-        let mut m = Machine::restore(&pkg, &moment.sectors, &moment.state, frame_ns)?;
+        let mut m = Core::restore(&pkg, &moment.sectors, &moment.state, frame_ns)?;
         let n = (rate * 0.45) as usize + YIN_W;
         let audio = play(&mut m, ch, note, n, cancel)?;
         if let Some(h) = hear(&audio, note, rate) {
@@ -420,21 +420,21 @@ pub fn capture(
     set_note(shown_note, choice.note);
     set_permille(permille, 180);
 
-    let mut m = Machine::restore(&pkg, &moment.sectors, &moment.state, frame_ns)?;
+    let mut m = Core::restore(&pkg, &moment.sectors, &moment.state, frame_ns)?;
     let tail = (choice.anchor * (FRAMES as f64 + 48.0)) as usize;
     let n = ((rate * 0.4) as usize + tail).min((rate * 14.0) as usize).max(YIN_W * 2);
     let mut audio = Vec::with_capacity(n);
     for b in [0xE0 | ch, 0, 64, 0x90 | ch, choice.note, VELOCITY] {
-        m.soc.periph.apply(&Action::Midi { b });
+        m.apply(&Action::Midi { b });
     }
     let mut raw: Vec<i16> = Vec::new();
     while audio.len() < n {
         cancelled(cancel)?;
-        m.run(20_000);
-        if m.halted {
+        let mut got = m.run();
+        if m.halted() {
             return Err("the firmware stopped".into());
         }
-        raw.append(&mut std::mem::take(&mut m.soc.periph.audio));
+        raw.append(&mut got);
         let have = raw.len() / 2;
         let take = have.min(n - audio.len());
         audio.extend(raw[..take * 2].chunks_exact(2).map(|s| s[0] as f32 / 32768.0));

@@ -14,6 +14,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", f.display());
         b.file(f);
     }
+    // our own: the module's globals for an .rfm1's save-states (it reads wasm3's module struct)
+    b.file("src/rfm1/globals.c");
+    println!("cargo:rerun-if-changed=src/rfm1/globals.c");
     println!("cargo:rerun-if-changed=build.rs");
     b.compile("wasm3");
 }

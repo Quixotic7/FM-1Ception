@@ -2123,6 +2123,32 @@ int main (int argc, char** argv)
             const auto labels = juce::JSON::parse (juce::String (json));
             check (labels.isArray() && (labels.size() == 0 || labels.size() == 49),
                    "its labels: " + juce::String (labels.size()) + " named (" + juce::String (json).substring (0, 80) + ")");
+
+            // a preset of it (Save Preset, AutoSample, Capture WT): its state, and booting it back
+            char why[512] {};
+            const int saved = fm1e_save_state (e, why, sizeof (why));
+            std::vector<uint8_t> state (fm1e_state (e, nullptr, 0)), pkg (fm1e_package (e, nullptr, 0)), flash (fm1e_flash (e, nullptr, 0));
+            fm1e_state (e, state.data(), state.size());
+            fm1e_package (e, pkg.data(), pkg.size());
+            fm1e_flash (e, flash.data(), flash.size());
+            check (saved == 0 && ! state.empty(), "it saves a machine state (" + juce::String ((int) state.size() / 1024) + " KiB) " + juce::String (why));
+            auto* back = fm1e_create();
+            fm1e_boot_state (back, p.name.toRawUTF8(), pkg.data(), pkg.size(), flash.data(), flash.size(), state.data(), state.size());
+            int restored = 1;
+            for (int i = 0; i < 100 && restored == 1; ++i)
+            {
+                juce::Thread::sleep (50);
+                restored = fm1e_restore_result (back, why, sizeof (why));
+            }
+            std::fill (lcd.begin(), lcd.end(), 0);
+            for (int i = 0; i < 40 && std::none_of (lcd.begin(), lcd.end(), [] (juce::uint16 px) { return px != 0; }); ++i)
+            {
+                juce::Thread::sleep (50);
+                fm1e_view (back, lcd.data(), nullptr, &st);
+            }
+            check (restored == 0 && ! st.halted && std::any_of (lcd.begin(), lcd.end(), [] (juce::uint16 px) { return px != 0; }),
+                   "and boots back into it, not afresh " + juce::String (why));
+            fm1e_destroy (back);
             fm1e_destroy (e);
             tmp.deleteRecursively();
         }
